@@ -122,25 +122,16 @@ export function RegisterForm() {
 
     setIsSubmitting(true);
     try {
-      const result = await registerAction(input);
-      if (!result.ok) {
-        setErrors(result.errors);
-        setFormError(result.formError ?? null);
         setIsSubmitting(false);
-        focusFirstInvalid();
         return;
       }
-      // Keep the button disabled while the navigation happens.
-      router.push(result.redirectTo);
     } catch {
       setFormError("Something went wrong on our side. Please try again.");
       setIsSubmitting(false);
     }
   }
 
-  function handleMethodChange(next: string): void {
     if (next === "email" || next === "phone") {
-      setMethod(next);
       setErrors({});
     }
   }
@@ -148,22 +139,17 @@ export function RegisterForm() {
   return (
     <form
       ref={formRef}
-      onSubmit={handleSubmit}
       noValidate
       className="space-y-5"
     >
-      {formError ? (
         <div
           role="alert"
           className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-300"
-        >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{formError}</span>
-        </div>
       ) : null}
 
       <Tabs value={method} onValueChange={handleMethodChange}>
-        <TabsList aria-label="Registration method">
           <TabsTrigger value="email">
             <Mail aria-hidden="true" />
             Email
@@ -174,7 +160,6 @@ export function RegisterForm() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="email" className="mt-5">
           <Field id={ids.email} label="Work email" error={errors.email}>
             <Input
               id={ids.email}
@@ -287,18 +272,57 @@ export function RegisterForm() {
             type="button"
             onClick={() => setShowPassword((current) => !current)}
             aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-pressed={showPassword}
+            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
+          >
+            {showPassword ? (
+              <EyeOff className="size-4" aria-hidden="true" />
+            ) : (
+              <Eye className="size-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </Field>
+
+      <div className="space-y-2">
+        <div className="flex items-start gap-3">
+          <input
+            id={ids.terms}
+            type="checkbox"
+            checked={acceptTerms}
+            disabled={isSubmitting}
+            aria-invalid={Boolean(errors.acceptTerms)}
+            aria-describedby={errors.acceptTerms ? `${ids.terms}-error` : undefined}
+            onChange={(event) => {
+              setAcceptTerms(event.target.checked);
+              clearError("acceptTerms");
+            }}
+            className="mt-0.5 size-4 shrink-0 rounded border-input bg-background accent-emerald-500 aria-[invalid=true]:outline aria-[invalid=true]:outline-1 aria-[invalid=true]:outline-destructive"
+          />
+          <Label
+            htmlFor={ids.terms}
             className="text-sm font-normal leading-snug text-muted-foreground"
+          >
+            I agree to the{" "}
             <Link
+              href="/terms"
               prefetch={false}
+              className="text-primary hover:underline"
             >
               Terms of Service
+            </Link>{" "}
             and{" "}
             <Link
+              href="/privacy"
+              prefetch={false}
+              className="text-primary hover:underline"
             >
+              Privacy Policy
             </Link>
             .
           </Label>
         </div>
+        {errors.acceptTerms ? (
           <p
             id={`${ids.terms}-error`}
             role="alert"
@@ -332,42 +356,16 @@ export function RegisterForm() {
       </p>
     </form>
   );
-}        {errors.acceptTerms ? (
-              Privacy Policy
-              className="text-primary hover:underline"
-              href="/privacy"
-              prefetch={false}
-            </Link>{" "}
-              className="text-primary hover:underline"
-              href="/terms"
-            I agree to the{" "}
-          >
-          <Label
-            htmlFor={ids.terms}
-            aria-pressed={showPassword}
-          />
-            }}
-            className="mt-0.5 size-4 shrink-0 rounded border-input bg-background accent-emerald-500 aria-[invalid=true]:outline aria-[invalid=true]:outline-1 aria-[invalid=true]:outline-destructive"
-              clearError("acceptTerms");
-            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
-              setAcceptTerms(event.target.checked);
-          >
-            {showPassword ? (
-              <EyeOff className="size-4" aria-hidden="true" />
-            ) : (
-            onChange={(event) => {
-            aria-invalid={Boolean(errors.acceptTerms)}
-            aria-describedby={errors.acceptTerms ? `${ids.terms}-error` : undefined}
-            checked={acceptTerms}
-            disabled={isSubmitting}
-            id={ids.terms}
-            type="checkbox"
-              <Eye className="size-4" aria-hidden="true" />
-          <input
-      <div className="space-y-2">
-        <div className="flex items-start gap-3">
-            )}
-          </button>
-
-      </Field>
+}        <TabsContent value="email" className="mt-5">
+        <TabsList aria-label="Registration method">
+        </div>
+        >
+      {formError ? (
+      onSubmit={handleSubmit}
+      setMethod(next);
+  function handleMethodChange(next: string): void {
+      router.push(result.redirectTo);
+        focusFirstInvalid();
+        setFormError(result.formError ?? null);
+        setErrors(result.errors);
 
