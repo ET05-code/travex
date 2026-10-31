@@ -1,0 +1,159 @@
+// prisma/schema.prisma
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum SensorStatus {
+  PROVISIONED
+  ACTIVE
+  OFFLINE
+  MAINTENANCE
+  DECOMMISSIONED
+}
+
+enum Species {
+  CATTLE
+  SHEEP
+  GOAT
+  PIG
+  HORSE
+  OTHER
+}
+
+enum LivestockStatus {
+  ACTIVE
+  QUARANTINED
+  SOLD
+  DECEASED
+}
+
+enum GeofenceType {
+  INCLUSION // animals must stay inside (pasture)
+  EXCLUSION // animals must stay out (river, road, crop field)
+}
+
+// ───────────────────────── Tenant boundary ─────────────────────────
+
+model Farm {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(160)
+  slug      String   @unique @db.VarChar(80)
+  timezone  String   @default("Africa/Douala") @db.VarChar(64)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sensors         Sensor[]
+  livestock       Livestock[]
+  locationHistory LocationHistory[]
+  geofences       Geofence[]
+
+  @@map("farms")
+}
+
+// ──────────────────────────── Devices ────────────────────────────
+
+model Sensor {
+  id              String       @id @default(uuid()) @db.Uuid
+  farmId          String       @map("farm_id") @db.Uuid
+  /// Normalised uppercase, colon-separated (AA:BB:CC:DD:EE:FF). Enforced by a CHECK in the custom migration.
+  macAddress      String       @unique @map("mac_address") @db.VarChar(17)
+  firmwareVersion String?      @map("firmware_version") @db.VarChar(32)
+  /// 0–100. Enforced by a CHECK in the custom migration.
+  batteryLevel    Int?         @map("battery_level") @db.SmallInt
+  status          SensorStatus @default(PROVISIONED)
+  lastPingAt      DateTime?    @map("last_ping_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farm            Farm              @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  livestock       Livestock?
+  locationHistory LocationHistory[]
+
+  @@index([farmId, status])
+  @@index([farmId, lastPingAt])
+  @@map("sensors")
+}
+
+// ──────────────────────────── Animals ────────────────────────────
+
+model Livestock {
+  id          String          @id @default(uuid()) @db.Uuid
+  farmId      String          @map("farm_id") @db.Uuid
+  /// 1-to-1 with Sensor. Same-farm rule enforced by trigger in the custom migration.
+  sensorId    String?         @unique @map("sensor_id") @db.Uuid
+  tagNumber   String          @map("tag_number") @db.VarChar(50)
+  name        String?         @db.VarChar(120)
+  species     Species
+  breed       String?         @db.VarChar(120)
+  dateOfBirth DateTime?       @map("date_of_birth") @db.Date
+  status      LivestockStatus @default(ACTIVE)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farm            Farm              @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  sensor          Sensor?           @relation(fields: [sensorId], references: [id], onDelete: SetNull)
+  locationHistory LocationHistory[]
+
+  @@unique([farmId, tagNumber])
+  // Target for the composite tenant-safe FK from LocationHistory.
+  @@unique([id, farmId])
+  @@index([farmId, status])
+  @@index([farmId, species])
+  @@map("livestock")
+}
+
+// ───────────────────────── Spatial models ─────────────────────────
+
+model LocationHistory {
+  id           BigInt   @id @default(autoincrement())
+  farmId       String   @map("farm_id") @db.Uuid
+  livestockId  String   @map("livestock_id") @db.Uuid
+  sensorId     String?  @map("sensor_id") @db.Uuid
+  /// WGS84 point. X = longitude, Y = latitude.
+  location     Unsupported("geometry(Point, 4326)")
+  accuracyM    Float?   @map("accuracy_m")
+  speedMps     Float?   @map("speed_mps")
+  headingDeg   Float?   @map("heading_deg")
+  /// Device-side timestamp of the GPS fix.
+  recordedAt   DateTime @map("recorded_at") @db.Timestamptz(3)
+  /// Server-side ingestion timestamp.
+  receivedAt   DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  farm      Farm      @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  // Composite FK: a location row can only reference livestock in the SAME farm.
+  livestock Livestock @relation(fields: [livestockId, farmId], references: [id, farmId], onDelete: Restrict)
+  sensor    Sensor?   @relation(fields: [sensorId], references: [id], onDelete: SetNull)
+
+  @@index([farmId, livestockId, recordedAt(sort: Desc)])
+  @@index([farmId, recordedAt(sort: Desc)])
+  @@map("location_history")
+}
+
+model Geofence {
+  id          String       @id @default(uuid()) @db.Uuid
+  farmId      String       @map("farm_id") @db.Uuid
+  name        String       @db.VarChar(120)
+  description String?
+  type        GeofenceType @default(INCLUSION)
+  boundary    Unsupported("geometry(Polygon, 4326)")
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farm Farm @relation(fields: [farmId], references: [id], onDelete: Restrict)
+
+  @@unique([farmId, name])
+  @@index([farmId, isActive])
+  @@map("geofences")
+}
