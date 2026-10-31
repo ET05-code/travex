@@ -122,16 +122,24 @@ export function RegisterForm() {
 
     setIsSubmitting(true);
     try {
+      const result = await registerAction(input);
+      if (!result.ok) {
+        setErrors(result.errors);
+        setFormError(result.formError ?? null);
         setIsSubmitting(false);
+        focusFirstInvalid();
         return;
       }
+      router.push(result.redirectTo);
     } catch {
       setFormError("Something went wrong on our side. Please try again.");
       setIsSubmitting(false);
     }
   }
 
+  function handleMethodChange(next: string): void {
     if (next === "email" || next === "phone") {
+      setMethod(next);
       setErrors({});
     }
   }
@@ -139,17 +147,22 @@ export function RegisterForm() {
   return (
     <form
       ref={formRef}
+      onSubmit={handleSubmit}
       noValidate
       className="space-y-5"
     >
+      {formError ? (
         <div
           role="alert"
           className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-300"
+        >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{formError}</span>
+        </div>
       ) : null}
 
       <Tabs value={method} onValueChange={handleMethodChange}>
+        <TabsList aria-label="Registration method">
           <TabsTrigger value="email">
             <Mail aria-hidden="true" />
             Email
@@ -160,6 +173,7 @@ export function RegisterForm() {
           </TabsTrigger>
         </TabsList>
 
+        <TabsContent value="email" className="mt-5">
           <Field id={ids.email} label="Work email" error={errors.email}>
             <Input
               id={ids.email}
@@ -356,16 +370,4 @@ export function RegisterForm() {
       </p>
     </form>
   );
-}        <TabsContent value="email" className="mt-5">
-        <TabsList aria-label="Registration method">
-        </div>
-        >
-      {formError ? (
-      onSubmit={handleSubmit}
-      setMethod(next);
-  function handleMethodChange(next: string): void {
-      router.push(result.redirectTo);
-        focusFirstInvalid();
-        setFormError(result.formError ?? null);
-        setErrors(result.errors);
-
+}
