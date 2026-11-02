@@ -1,4 +1,3 @@
-// components/dashboard/map-workspace.tsx
 interface Point {
   x: number;
   y: number;

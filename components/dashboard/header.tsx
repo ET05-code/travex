@@ -1,4 +1,3 @@
-// components/dashboard/header.tsx
 "use client";
 
 import { useEffect, useRef, type FormEvent } from "react";

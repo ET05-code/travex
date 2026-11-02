@@ -1,4 +1,3 @@
-// components/dashboard/kpi-card.tsx
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 

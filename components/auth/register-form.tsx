@@ -1,4 +1,3 @@
-// components/auth/register-form.tsx
 "use client";
 
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -84,8 +83,9 @@ export function RegisterForm() {
   function clearError(field: RegisterField): void {
     setErrors((current) => {
       if (!current[field]) return current;
-      const { [field]: _removed, ...rest } = current;
-      return rest;
+      const next = { ...current };
+      delete next[field];
+      return next;
     });
   }
 
@@ -130,6 +130,7 @@ export function RegisterForm() {
         focusFirstInvalid();
         return;
       }
+      // Keep the button disabled while the navigation happens.
       router.push(result.redirectTo);
     } catch {
       setFormError("Something went wrong on our side. Please try again.");

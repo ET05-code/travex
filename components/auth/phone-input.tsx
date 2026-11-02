@@ -1,4 +1,3 @@
-// components/auth/phone-input.tsx
 "use client";
 
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -131,6 +130,7 @@ export function PhoneInput({
         <PopoverTrigger asChild>
           <button
             type="button"
+            // eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- Radix PopoverTrigger injects aria-controls at runtime
             role="combobox"
             aria-expanded={open}
             aria-haspopup="listbox"

@@ -1,4 +1,3 @@
-// lib/fleet.ts
 export interface FleetSummary {
   totalLivestock: number;
   /** Animals added to the herd in the last 7 days. */

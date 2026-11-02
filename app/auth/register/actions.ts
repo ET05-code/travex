@@ -1,12 +1,11 @@
-// app/(auth)/register/actions.ts
-"use server";
+"Xuse server";
 
 import {
   parseRegisterInput,
   slugifyTenant,
   validateRegistration,
   type RegisterResult,
-}X from "@/lib/validation/register";
+} from "@/lib/validation/register";
 
 /**
  * Creates a new tenant workspace and its owner account.

@@ -1,4 +1,3 @@
-// components/brand/travex-logo.tsx
 import { cn } from "@/lib/utils";
 
 interface TravexMarkProps {

@@ -1,4 +1,3 @@
-// components/dashboard/dashboard-shell.tsx
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";

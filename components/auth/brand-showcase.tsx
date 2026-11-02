@@ -1,4 +1,3 @@
-// components/auth/brand-showcase.tsx
 import type { ComponentType, SVGProps } from "react";
 import { Building2, Hexagon, Radio } from "lucide-react";
 import { TravexLogo } from "@/components/brand/travex-logo";

@@ -1,4 +1,3 @@
-// lib/validation/register.ts
 import {
   getCountries,
   isValidPhoneNumber,
@@ -41,7 +40,7 @@ const KNOWN_COUNTRIES: ReadonlySet<string> = new Set<string>(getCountries());
 export function slugifyTenant(name: string): string {
   return name
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")

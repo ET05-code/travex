@@ -1,4 +1,3 @@
-// lib/countries.ts
 import {
   getCountries,
   getCountryCallingCode,
