@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, type FormEvent } from "react";
-import { Bell, Menu, Search } from "lucide-react";
-import { ROLE_LABELS, type TenantSession } from "@/lib/session";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Bell, LogOut, Menu, Search } from "lucide-react";
+import { logoutAction } from "@/app/(auth)/logout/actions";
+import { ROLE_LABELS, type TenantSession } from "@/lib/tenant";
 
 interface HeaderProps {
   session: TenantSession;
@@ -10,6 +13,7 @@ interface HeaderProps {
 }
 
 export function Header({ session, onOpenNav }: HeaderProps) {
+  const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
   const { user, tenant, unreadAlerts } = session;
 
@@ -27,8 +31,9 @@ export function Header({ session, onOpenNav }: HeaderProps) {
 
   function handleSearch(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    // TODO (Phase 2): route to a tenant-scoped search results view, e.g.
-    // /dashboard/search?q=... across livestock tags, geofences and alerts.
+    // Searches the signed-in farm's herd; the page itself is tenant-scoped.
+    const query = searchRef.current?.value.trim() ?? "";
+    router.push(query ? `/dashboard/livestock?q=${encodeURIComponent(query)}` : "/dashboard/livestock");
   }
 
   return (
@@ -54,6 +59,7 @@ export function Header({ session, onOpenNav }: HeaderProps) {
         <input
           ref={searchRef}
           id="global-search"
+          name="q"
           type="search"
           autoComplete="off"
           placeholder="Search tags, animals, geofences…"
@@ -65,8 +71,9 @@ export function Header({ session, onOpenNav }: HeaderProps) {
       </form>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
-        <button
-          type="button"
+        <Link
+          href="/dashboard/geofences"
+          prefetch={false}
           aria-label={
             unreadAlerts > 0
               ? `Notifications, ${unreadAlerts} unread`
@@ -84,7 +91,7 @@ export function Header({ session, onOpenNav }: HeaderProps) {
               <span className="relative inline-flex size-2.5 rounded-full bg-red-500 ring-2 ring-slate-950" />
             </span>
           ) : null}
-        </button>
+        </Link>
 
         <div className="h-6 w-px bg-white/10" aria-hidden="true" />
 
@@ -104,6 +111,17 @@ export function Header({ session, onOpenNav }: HeaderProps) {
             </p>
           </div>
         </div>
+
+        <form action={logoutAction}>
+          <button
+            type="submit"
+            aria-label="Sign out"
+            title="Sign out"
+            className="flex size-10 items-center justify-center rounded-lg text-slate-300 outline-none transition-colors hover:bg-white/5 hover:text-white focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+          >
+            <LogOut className="size-5" aria-hidden="true" />
+          </button>
+        </form>
       </div>
     </header>
   );

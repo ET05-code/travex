@@ -1,9 +1,7 @@
 import { redirect } from "next/navigation";
+import { getOptionalSession } from "@/lib/session";
 
-/**
- * Temporary entry point. Once the login flow exists this should route based
- * on the session: authenticated users -> /dashboard, others -> /login.
- */
-export default function RootPage(): never {
-  redirect("/register");
+/** Entry point: signed-in users go to the dashboard, everyone else to sign in. */
+export default async function RootPage(): Promise<never> {
+  redirect((await getOptionalSession()) ? "/dashboard" : "/login");
 }

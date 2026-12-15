@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Header } from "@/components/dashboard/header";
 import { Sidebar } from "@/components/dashboard/sidebar";
-import type { TenantSession } from "@/lib/session";
+import type { TenantSession } from "@/lib/tenant";
 
 const STORAGE_KEY = "travex.sidebar.collapsed";
 

@@ -8,6 +8,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PawPrint,
+  Radio,
   Settings2,
   ShieldAlert,
   X,
@@ -20,7 +21,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { PLAN_LABELS, type TenantSession } from "@/lib/session";
+import { PLAN_LABELS, type TenantSession } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -34,6 +35,7 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Command Map", icon: MapIcon, exact: true },
   { href: "/dashboard/livestock", label: "Livestock Directory", icon: PawPrint },
+  { href: "/dashboard/devices", label: "Devices", icon: Radio },
   { href: "/dashboard/geofences", label: "Geofences & Alerts", icon: ShieldAlert },
   { href: "/dashboard/settings", label: "Tenant Settings", icon: Settings2 },
 ];

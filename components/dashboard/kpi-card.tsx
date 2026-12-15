@@ -42,6 +42,8 @@ interface KpiCardProps {
   progress?: number;
   /** Show a pulsing indicator on the icon (active alerts). */
   pulse?: boolean;
+  /** Tighter layout for cards that float over the map. */
+  compact?: boolean;
 }
 
 export function KpiCard({
@@ -52,26 +54,33 @@ export function KpiCard({
   tone,
   progress,
   pulse = false,
+  compact = false,
 }: KpiCardProps) {
   const styles = TONES[tone];
   const clampedProgress =
     progress === undefined ? undefined : Math.min(100, Math.max(0, progress));
 
   return (
-    <article className="pointer-events-auto rounded-xl border border-white/10 bg-slate-900/80 backdrop-blur-md p-4 shadow-xl shadow-black/30">
+    <article
+      className={cn(
+        "pointer-events-auto rounded-xl border border-white/10 bg-slate-950/70 shadow-xl shadow-black/30 backdrop-blur-xl",
+        compact ? "p-3" : "p-4",
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="truncate text-xs font-medium uppercase tracking-wider text-slate-400">
             {label}
           </p>
-          <p className="text-3xl font-semibold tabular-nums tracking-tight text-white">
+          <p className={cn("font-semibold tabular-nums tracking-tight text-white", compact ? "text-2xl" : "text-3xl")}>
             {value}
           </p>
         </div>
 
         <span
           className={cn(
-            "relative flex size-10 shrink-0 items-center justify-center rounded-lg ring-1",
+            "relative flex shrink-0 items-center justify-center rounded-lg ring-1",
+            compact ? "size-9" : "size-10",
             styles.icon,
           )}
         >
@@ -114,7 +123,7 @@ export function KpiCard({
         </div>
       ) : null}
 
-      <p className="mt-2 text-xs text-slate-400">{detail}</p>
+      <p className={cn("text-xs text-slate-400", compact ? "mt-1.5 truncate" : "mt-2")}>{detail}</p>
     </article>
   );
 }

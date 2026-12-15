@@ -1,68 +1,52 @@
-export type TenantRole = "owner" | "admin" | "manager" | "viewer";
-export type TenantPlan = "starter" | "professional" | "enterprise";
-
-export interface TenantSession {
-  user: {
-    id: string;
-    name: string;
-    email: string;
-    role: TenantRole;
-    initials: string;
-  };
-  tenant: {
-    id: string;
-    slug: string;
-    name: string;
-    plan: TenantPlan;
-  };
-  /** Unread alerts for this user, scoped to the tenant. */
-  unreadAlerts: number;
-}
-
-export const ROLE_LABELS: Record<TenantRole, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  manager: "Manager",
-  viewer: "Viewer",
-};
-
-export const PLAN_LABELS: Record<TenantPlan, string> = {
-  starter: "Starter",
-  professional: "Professional",
-  enterprise: "Enterprise",
-};
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "";
-  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
-  return (first + last).toUpperCase();
-}
+import { cache } from "react";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { SESSION_COOKIE, hashToken } from "@/lib/auth/session";
+import { db } from "@/lib/db";
+import { getInitials, type TenantPlan, type TenantRole, type TenantSession } from "@/lib/tenant";
+import { getFarmKpis } from "@/lib/spatial/locations";
 
 /**
- * Resolves the authenticated user and the tenant they are acting in.
+ * The signed-in user and the farm they act in, or null. `cache` makes the
+ * layout and the page share one lookup per request.
  *
- * Phase 1 returns a fixture. Phase 2 replaces the body with a lookup of the
- * session cookie; every data-access function must then receive
- * `session.tenant.id` so queries are always tenant-scoped.
+ * Every data-access function must receive `session.tenant.id` from here, never
+ * an id taken from the URL or request body, so queries stay tenant-scoped.
  */
-export async function getTenantSession(): Promise<TenantSession> {
-  const name = "Amina Tchoua";
+export const getOptionalSession = cache(async (): Promise<TenantSession | null> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+
+  const row = await db.session.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { user: { include: { farm: true } } },
+  });
+  if (!row || row.expiresAt <= new Date()) return null;
+
+  const { user } = row;
+  const kpis = await getFarmKpis(db, user.farmId);
 
   return {
     user: {
-      id: "usr_01HXAMPLE",
-      name,
-      email: "amina@bamendaranch.example",
-      role: "owner",
-      initials: getInitials(name),
+      id: user.id,
+      name: user.fullName,
+      email: user.email ?? user.phone ?? "",
+      role: user.role.toLowerCase() as TenantRole,
+      initials: getInitials(user.fullName),
     },
     tenant: {
-      id: "ten_01HXAMPLE",
-      slug: "bamenda-ranch-co",
-      name: "Bamenda Ranch Co.",
-      plan: "professional",
+      id: user.farm.id,
+      slug: user.farm.slug,
+      name: user.farm.name,
+      plan: user.farm.plan.toLowerCase() as TenantPlan,
     },
-    unreadAlerts: 4,
+    unreadAlerts: kpis.geofenceBreaches,
   };
+});
+
+/** For pages that require sign-in: redirects to /login otherwise. */
+export async function getTenantSession(): Promise<TenantSession> {
+  const session = await getOptionalSession();
+  if (!session) redirect("/login");
+  return session;
 }

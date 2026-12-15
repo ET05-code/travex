@@ -1,3 +1,6 @@
+import { db } from "@/lib/db";
+import { LOW_BATTERY_THRESHOLD, getFarmKpis } from "@/lib/spatial/locations";
+
 export interface FleetSummary {
   totalLivestock: number;
   /** Animals added to the herd in the last 7 days. */
@@ -5,31 +8,30 @@ export interface FleetSummary {
   sensorsOnline: number;
   sensorsTotal: number;
   lowBatteryUnits: number;
-  /** Battery percentage under which a unit counts as "low". */
+  /** Battery percentage at or under which a unit counts as "low". */
   lowBatteryThresholdPct: number;
+  /** Animals whose latest position breaks an active geofence rule. */
   geofenceBreaches: number;
-  breachWindowHours: number;
 }
 
 /**
- * Aggregated herd metrics for one tenant.
- *
- * Phase 1 returns a fixture. Phase 2 reads from the telemetry store and MUST
- * filter by `tenantId` so one tenant can never see another tenant's herd.
+ * Aggregated herd metrics for ONE farm, read from the database.
+ * `farmId` must come from the session (see lib/session.ts), never from input.
  */
-export async function getFleetSummary(
-  tenantId: string,
-): Promise<FleetSummary> {
-  void tenantId;
+export async function getFleetSummary(farmId: string): Promise<FleetSummary> {
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+  const [kpis, newThisWeek] = await Promise.all([
+    getFarmKpis(db, farmId),
+    db.livestock.count({ where: { farmId, createdAt: { gte: weekAgo } } }),
+  ]);
 
   return {
-    totalLivestock: 1248,
-    newThisWeek: 12,
-    sensorsOnline: 1215,
-    sensorsTotal: 1248,
-    lowBatteryUnits: 23,
-    lowBatteryThresholdPct: 20,
-    geofenceBreaches: 4,
-    breachWindowHours: 24,
+    totalLivestock: kpis.totalLivestock,
+    newThisWeek,
+    sensorsOnline: kpis.sensorsOnline,
+    sensorsTotal: kpis.sensorsTotal,
+    lowBatteryUnits: kpis.lowBatteryUnits,
+    lowBatteryThresholdPct: LOW_BATTERY_THRESHOLD,
+    geofenceBreaches: kpis.geofenceBreaches,
   };
 }

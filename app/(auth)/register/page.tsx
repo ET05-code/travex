@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { BrandShowcase } from "@/components/auth/brand-showcase";
 import { RegisterForm } from "@/components/auth/register-form";
 import { TravexLogo } from "@/components/brand/travex-logo";
+import { getOptionalSession } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "Create your workspace",
@@ -9,7 +11,9 @@ export const metadata: Metadata = {
     "Register your farm or organisation on Travex with an email address or mobile number.",
 };
 
-export default function RegisterPage() {
+export default async function RegisterPage() {
+  if (await getOptionalSession()) redirect("/dashboard");
+
   return (
     <main className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
       <BrandShowcase />
