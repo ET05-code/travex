@@ -51,3 +51,74 @@
       160px 160px;
   }
 }
+
+@layer components {
+  /* Frosted "glass" surface used by floating map panels and cards. */
+  .glass {
+    @apply rounded-2xl border border-white/10 bg-slate-950/70 shadow-2xl shadow-black/40 backdrop-blur-xl;
+  }
+
+  /* Thin scrollbars that suit the dark UI. */
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(148 163 184 / 0.3) transparent;
+  }
+  .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: rgb(148 163 184 / 0.28); border-radius: 999px; }
+  .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+}
+
+@layer utilities {
+  /* Soft neon glow for accent text and icons. */
+  .text-glow-emerald { text-shadow: 0 0 18px rgb(52 211 153 / 0.55); }
+  .text-glow-cyan { text-shadow: 0 0 18px rgb(34 211 238 / 0.55); }
+
+  /* Slow ambient aurora behind hero areas. */
+  .bg-aurora {
+    background-image:
+      radial-gradient(60% 50% at 15% 10%, rgb(16 185 129 / 0.16), transparent 70%),
+      radial-gradient(50% 45% at 90% 0%, rgb(34 211 238 / 0.12), transparent 70%),
+      radial-gradient(45% 40% at 60% 100%, rgb(99 102 241 / 0.10), transparent 70%);
+  }
+}
+
+/* MapLibre: restyle the built-in controls and popups to match the interface. */
+.maplibregl-ctrl-group {
+  background: rgb(2 6 23 / 0.75) !important;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 0.75rem !important;
+  backdrop-filter: blur(12px);
+  box-shadow: none !important;
+}
+.maplibregl-ctrl-group button + button { border-top: 1px solid rgb(255 255 255 / 0.08) !important; }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) opacity(0.8); }
+.maplibregl-ctrl-attrib {
+  background: rgb(2 6 23 / 0.6) !important;
+  color: rgb(148 163 184) !important;
+  border-radius: 0.5rem 0 0 0;
+}
+.maplibregl-ctrl-attrib a { color: rgb(148 163 184) !important; }
+.maplibregl-ctrl-scale {
+  background: rgb(2 6 23 / 0.6) !important;
+  color: rgb(203 213 225) !important;
+  border-color: rgb(148 163 184 / 0.6) !important;
+}
+/* Hover labels are read-only: they must never swallow a click meant for the map (e.g. a fence corner). */
+.maplibregl-popup,
+.maplibregl-popup-content,
+.maplibregl-popup-tip { pointer-events: none !important; }
+.maplibregl-popup-content {
+  background: rgb(2 6 23 / 0.92) !important;
+  color: rgb(226 232 240) !important;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 0.75rem !important;
+  padding: 0.5rem 0.75rem !important;
+  font-size: 0.75rem;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5) !important;
+}
+.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: rgb(2 6 23 / 0.92) !important; }
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: rgb(2 6 23 / 0.92) !important; }
