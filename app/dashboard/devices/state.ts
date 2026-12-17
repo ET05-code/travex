@@ -8,3 +8,14 @@ export interface DeviceActionState {
 }
 
 export const DEVICE_INITIAL: DeviceActionState = { ok: false, message: null };
+
+export interface GatewayActionState {
+  ok: boolean;
+  message: string | null;
+  /** Present only right after creating; it cannot be shown again. */
+  apiKey?: string;
+  kind?: "TRACCAR" | "CHIRPSTACK";
+  name?: string;
+}
+
+export const GATEWAY_INITIAL: GatewayActionState = { ok: false, message: null };

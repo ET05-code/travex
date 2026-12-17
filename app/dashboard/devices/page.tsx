@@ -3,6 +3,8 @@ import { Radio } from "lucide-react";
 import { DeviceTable, type DeviceRowData } from "@/components/devices/device-table";
 import { RegisterDeviceForm } from "@/components/devices/register-device-form";
 import { db } from "@/lib/db";
+import { GatewayPanel, type GatewayRow } from "@/components/devices/gateway-panel";
+import { listGateways } from "@/lib/devices/gateways";
 import { listDevices } from "@/lib/devices/registry";
 import { getTenantSession } from "@/lib/session";
 import { canWrite } from "@/lib/tenant";
@@ -15,14 +17,25 @@ export default async function DevicesPage() {
   const farmId = session.tenant.id;
   const writable = canWrite(session.user.role);
 
-  const [devices, freeAnimals] = await Promise.all([
+  const [devices, freeAnimals, gateways] = await Promise.all([
     listDevices(db, farmId),
     db.livestock.findMany({
       where: { farmId, status: "ACTIVE", sensorId: null },
       select: { id: true, tagNumber: true, name: true },
       orderBy: { tagNumber: "asc" },
     }),
+    listGateways(db, farmId),
   ]);
+
+  const gatewayRows: GatewayRow[] = gateways.map((g) => ({
+    id: g.id,
+    kind: g.kind,
+    name: g.name,
+    keyPrefix: g.keyPrefix,
+    createdAt: g.createdAt.toISOString(),
+    lastUsedAt: g.lastUsedAt ? g.lastUsedAt.toISOString() : null,
+    revokedAt: g.revokedAt ? g.revokedAt.toISOString() : null,
+  }));
 
   const rows: DeviceRowData[] = devices.map((device) => ({
     id: device.id,
@@ -68,6 +81,8 @@ export default async function DevicesPage() {
       ) : (
         <DeviceTable devices={rows} freeAnimals={freeAnimals} canEdit={writable} now={new Date().toISOString()} />
       )}
+
+      <GatewayPanel gateways={gatewayRows} canEdit={writable} now={new Date().toISOString()} />
     </div>
   );
 }

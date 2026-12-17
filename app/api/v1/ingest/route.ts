@@ -41,7 +41,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const device = key ? await authenticateDevice(db, key) : null;
   if (!device) return unauthorized();
 
-  const wait = takeDeviceToken(device.sensorId);
+  const wait = await takeDeviceToken(device.sensorId);
   if (wait > 0) {
     return NextResponse.json(
       { ok: false, error: "rate_limited", message: "Too many requests. Batch fixes into one request." },

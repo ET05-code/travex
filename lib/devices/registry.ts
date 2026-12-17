@@ -1,6 +1,6 @@
 import { Prisma, type SensorStatus } from "@prisma/client";
 import { generateDeviceKey, hashDeviceKey, looksLikeDeviceKey } from "@/lib/devices/keys";
-import { normalizeMac } from "@/lib/devices/mac";
+import { normalizeHardwareId } from "@/lib/devices/mac";
 import { isOnline } from "@/lib/devices/status";
 import { assertUuid, type Db } from "@/lib/spatial/geo";
 
@@ -71,9 +71,11 @@ export async function registerDevice(
   input: { macAddress: string; model?: string | null; firmwareVersion?: string | null },
 ): Promise<RegisteredDevice> {
   assertUuid(farmId, "farmId");
-  const mac = normalizeMac(input.macAddress);
+  const mac = normalizeHardwareId(input.macAddress);
   if (!mac) {
-    throw new DeviceError("Enter the hardware address as 12 hex digits, e.g. A4:C1:38:0F:22:9B.");
+    throw new DeviceError(
+      "Enter a MAC (A4:C1:38:0F:22:9B), a 16-digit DevEUI, or an IMEI/serial of 4 to 32 letters, digits or . _ : -",
+    );
   }
   const generated = generateDeviceKey();
 
@@ -93,7 +95,7 @@ export async function registerDevice(
     return { id: sensor.id, macAddress: sensor.macAddress, apiKey: generated.key };
   } catch (error) {
     if (isUniqueViolation(error)) {
-      throw new DeviceError("A device with this hardware address is already registered.");
+      throw new DeviceError("A device with this ID is already registered on this farm.");
     }
     throw error;
   }
@@ -197,3 +199,41 @@ export async function authenticateDevice(db: Db, key: string): Promise<Authentic
   return { sensorId: sensor.id, farmId: sensor.farmId, macAddress: sensor.macAddress };
 }
 
+
+/**
+ * Finds a device of ONE farm by the identifier a bridge reports (Traccar uniqueId,
+ * ChirpStack devEui). The id is normalised the same way as at registration.
+ */
+export async function findDeviceByHardwareId(
+  db: Db,
+  farmId: string,
+  hardwareId: string,
+): Promise<AuthenticatedDevice | null> {
+  assertUuid(farmId, "farmId");
+  const normalized = normalizeHardwareId(hardwareId);
+  if (!normalized) return null;
+  const sensor = await db.sensor.findUnique({
+    where: { farmId_macAddress: { farmId, macAddress: normalized } },
+    select: { id: true, farmId: true, macAddress: true, status: true },
+  });
+  if (!sensor || sensor.status === "DECOMMISSIONED") return null;
+  return { sensorId: sensor.id, farmId: sensor.farmId, macAddress: sensor.macAddress };
+}
+
+/**
+ * A signal without a position (for example a ChirpStack status event): the device is alive and
+ * may report its battery. Keeps the device online and its battery figure fresh.
+ */
+export async function recordHeartbeat(
+  db: Db,
+  device: AuthenticatedDevice,
+  batteryLevel: number | null,
+): Promise<void> {
+  await db.sensor.updateMany({
+    where: { id: device.sensorId, farmId: device.farmId },
+    data: {
+      lastPingAt: new Date(),
+      ...(batteryLevel !== null ? { batteryLevel: Math.max(0, Math.min(100, Math.round(batteryLevel))) } : {}),
+    },
+  });
+}

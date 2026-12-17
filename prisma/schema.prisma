@@ -67,6 +67,11 @@ enum UserRole {
   VIEWER
 }
 
+enum GatewayKind {
+  TRACCAR
+  CHIRPSTACK
+}
+
 enum AlertStatus {
   /// The animal is currently breaking the fence rule.
   OPEN
@@ -103,6 +108,8 @@ model Farm {
   locationHistory LocationHistory[]
   geofences       Geofence[]
   geofenceAlerts  GeofenceAlert[]
+  gatewayKeys     GatewayKey[]
+  invitations     Invitation[]
 }
 
 // ───────────────────────────── Accounts ─────────────────────────────
@@ -125,10 +132,33 @@ model User {
 
   farm     Farm      @relation(fields: [farmId], references: [id], onDelete: Restrict)
   sessions Session[]
+  invited  Invitation[]
 
   /// Target of the composite foreign key from Session.
   @@unique([id, farmId])
   @@index([farmId])
+}
+
+/// A one-time link that lets one specific email address join a farm with a fixed role.
+/// Only the SHA-256 of the token is stored. OWNER is never invitable (a CHECK enforces it).
+model Invitation {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  farmId      String    @db.Uuid
+  /// Lower-cased address the link was issued for. It becomes the new account's email.
+  email       String    @db.VarChar(254)
+  role        UserRole
+  tokenHash   String    @unique @db.VarChar(64)
+  invitedById String?   @db.Uuid
+  expiresAt   DateTime  @db.Timestamptz(3)
+  acceptedAt  DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  farm      Farm  @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  invitedBy User? @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([farmId, createdAt(sort: Desc)])
+  @@index([email])
 }
 
 /// A signed-in browser. The cookie holds a random token; only its SHA-256 hash
@@ -154,9 +184,10 @@ model Session {
 model Sensor {
   id              String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   farmId          String                               @db.Uuid
-  /// Hardware address, normalised to upper-case colon form `AA:BB:CC:DD:EE:FF`
-  /// (format enforced by a CHECK constraint in the migration).
-  macAddress      String                               @unique @db.VarChar(17)
+  /// Hardware identifier, unique within the farm: a MAC (`AA:BB:CC:DD:EE:FF`), a 16-hex
+  /// LoRaWAN DevEUI, or an IMEI/serial. Normalised by lib/devices/mac.ts; the stored
+  /// shape is enforced by a CHECK constraint in the migration.
+  macAddress      String                               @db.VarChar(32)
   model           String?
   firmwareVersion String?
   status          SensorStatus                         @default(OFFLINE)
@@ -180,6 +211,8 @@ model Sensor {
 
   /// Target of composite foreign keys from Livestock and LocationHistory.
   @@unique([id, farmId])
+  /// The same tracker ID may exist on two different farms (e.g. a Traccar phone id).
+  @@unique([farmId, macAddress])
   @@index([farmId, status])
   @@index([farmId, lastPingAt])
   @@index([lastLocation], type: Gist, map: "Sensor_lastLocation_gist_idx")
@@ -302,4 +335,38 @@ model GeofenceAlert {
   @@unique([livestockId, geofenceId])
   @@index([farmId, status, lastSeenAt(sort: Desc)])
   @@index([geofenceId])
+}
+
+/// Token buckets shared by every server instance (ingest and sign-in throttles).
+/// Written only by lib/ratelimit/postgres.ts with a single atomic upsert; time comes
+/// from the database clock, so instance clock drift cannot matter.
+model RateLimitBucket {
+  key       String   @id
+  /// Tokens left after the last request (fractional because buckets refill continuously).
+  tokens    Float
+  /// Whether the last request was let through (lets one statement both update and answer).
+  allowed   Boolean  @default(true)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([updatedAt])
+}
+
+/// Credential for a bridge (Traccar server, ChirpStack network server) that forwards data
+/// for many devices of ONE farm. Devices are matched by their hardware id inside that farm.
+/// Only the SHA-256 of the key is stored; it is shown once when created.
+model GatewayKey {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  farmId     String      @db.Uuid
+  kind       GatewayKind
+  name       String      @db.VarChar(80)
+  keyHash    String      @unique @db.VarChar(64)
+  keyPrefix  String      @db.VarChar(16)
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  /// Updated at most every few minutes, not on every request.
+  lastUsedAt DateTime?   @db.Timestamptz(3)
+  revokedAt  DateTime?   @db.Timestamptz(3)
+
+  farm Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+
+  @@index([farmId, createdAt(sort: Desc)])
 }

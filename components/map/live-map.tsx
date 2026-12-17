@@ -11,11 +11,11 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { HerdPanel } from "@/components/map/herd-panel";
 import { KpiStrip } from "@/components/map/kpi-strip";
 import { MapLegend, type LayerToggles } from "@/components/map/map-legend";
-import { INTERACTIVE_ANIMAL_LAYER, FENCE_LAYER, installLayers, setSourceData } from "@/components/map/map-layers";
+import { INTERACTIVE_ANIMAL_LAYER, FENCE_LAYER, installLayers, installQgisOverlay, setSourceData } from "@/components/map/map-layers";
 import { useLiveSnapshot, useNow } from "@/components/map/use-live-snapshot";
 import { buildRing, type Vertex } from "@/lib/map/draw";
 import { animalsToGeoJSON, boundsOf, fencesToGeoJSON, trackToGeoJSON } from "@/lib/map/geojson";
-import { DEFAULT_CENTER, DEFAULT_ZOOM, buildStyle, readMapConfig } from "@/lib/map/style";
+import { DEFAULT_CENTER, DEFAULT_ZOOM, buildStyle, qgisOverlayTileUrl, readMapConfig } from "@/lib/map/style";
 import type { LiveSnapshot, MapAnimal } from "@/lib/map/types";
 import { cn } from "@/lib/utils";
 import type { FeatureCollection } from "geojson";
@@ -39,6 +39,7 @@ interface LiveMapProps {
 }
 
 const mapConfig = readMapConfig();
+const qgisTiles = qgisOverlayTileUrl(mapConfig.qgisOverlayLayers);
 
 export function LiveMap({ initial, canEdit, canLoadSample }: LiveMapProps) {
   const router = useRouter();
@@ -115,7 +116,8 @@ export function LiveMap({ initial, canEdit, canLoadSample }: LiveMapProps) {
 
       // A style change (basemap switch) wipes custom layers, so install them on every style load.
       map.on("style.load", () => {
-        installLayers(map!, !mapConfig.styleUrl);
+        installLayers(map!, !mapConfig.styleUrl && mapConfig.glyphsUrl !== null);
+        installQgisOverlay(map!, qgisTiles);
         setMapReady(true);
       });
 

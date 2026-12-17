@@ -39,12 +39,12 @@ export function RegisterDeviceForm() {
       <div>
         <h2 className="text-sm font-semibold text-white">Register a tracker</h2>
         <p className="text-xs text-slate-400">
-          Enter the hardware address printed on the collar or its box. You will get a secret key to put in the device.
+          Enter the ID printed on the collar or its box: a MAC address, a LoRaWAN DevEUI, or an IMEI. Traccar and ChirpStack bridges match devices by this same ID.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_auto] sm:items-end">
         <div className="space-y-1.5">
-          <label htmlFor="device-mac" className="text-xs text-slate-400">Hardware address (MAC / IMEI-style ID)</label>
+          <label htmlFor="device-mac" className="text-xs text-slate-400">Hardware ID (MAC, DevEUI or IMEI)</label>
           <input id="device-mac" name="mac" required placeholder="A4:C1:38:0F:22:9B" autoComplete="off" spellCheck={false} className={`${inputClass} font-mono`} />
         </div>
         <div className="space-y-1.5">

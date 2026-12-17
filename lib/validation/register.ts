@@ -3,6 +3,7 @@ import {
   isValidPhoneNumber,
   type CountryCode,
 } from "libphonenumber-js/mobile";
+import { passwordProblem } from "@/lib/validation/password";
 
 export type RegistrationMethod = "email" | "phone";
 
@@ -120,13 +121,8 @@ export function validateRegistration(
     errors.phone = "Enter a valid mobile number for the selected country.";
   }
 
-  if (input.password.length < 8) {
-    errors.password = "Use at least 8 characters.";
-  } else if (input.password.length > 128) {
-    errors.password = "Password must be 128 characters or fewer.";
-  } else if (!/[A-Za-z]/.test(input.password) || !/\d/.test(input.password)) {
-    errors.password = "Include at least one letter and one number.";
-  }
+  const passwordError = passwordProblem(input.password);
+  if (passwordError) errors.password = passwordError;
 
   if (!input.acceptTerms) {
     errors.acceptTerms = "Accept the terms to create your workspace.";

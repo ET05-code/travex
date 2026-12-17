@@ -7,7 +7,7 @@ device claims.
 ## 1. Register the device
 
 1. Sign in as an owner or manager and open **Devices**.
-2. Enter the hardware address printed on the collar or box (a MAC, IMEI or any unique ID)
+2. Enter the hardware ID printed on the collar or box: a MAC, a LoRaWAN DevEUI, an IMEI or any unique ID of 4 to 32 letters, digits and `._:-`
    and press **Register**.
 3. Copy the key shown (`tvx_live_…`). It is shown **once**; Travex stores only a hash.
    If it is lost, use **Rotate key**; the old key stops working at once.
@@ -52,7 +52,7 @@ Exactly (0, 0) is rejected as "no GPS fix". Sending the same fix twice is harmle
 | 401 | Unknown, rotated or retired key. Stop retrying; re-provision the device. |
 | 413 | Body over 512 KB. Split it. |
 | 422 | Every fix in the request was rejected. |
-| 429 | Rate limit (60 requests burst, then 1 per second per device). Honour `Retry-After`. |
+| 429 | Rate limit (60 requests burst, then 1 per second per device; shared across server instances). Honour `Retry-After`. |
 | 500 | Server error. Retry with back-off; fixes are idempotent. |
 
 ## 3. Examples
@@ -90,14 +90,47 @@ npm run simulate -- --email you@example.com --escape # animals drift out of thei
 The `--email` mode only touches collars whose model is "Demo Collar" (the sample herd)
 and rotates their keys. Real devices are never altered.
 
+## 5. Bridges: Traccar and ChirpStack (LoRaWAN)
+
+If you already run a Traccar server or a ChirpStack network, connect it once instead of configuring every tracker.
+
+1. **Devices → Bridges**, choose the bridge, name it, **Create connection**. Copy the key (`tvx_gw_…`); it is shown once.
+2. **Register each tracker first** (Devices page), using the ID the bridge reports: Traccar's *identifier* (usually the
+   IMEI) or ChirpStack's **DevEUI**. IDs are matched per farm, case-insensitively, and MAC-like IDs are normalised
+   (`aa-bb-cc-dd-ee-ff` equals `AA:BB:CC:DD:EE:FF`). An ID that is not registered is acknowledged with
+   `200 unknown_device` and dropped, so the bridge does not retry forever.
+3. Paste the generated snippet into the bridge.
+
+| Bridge | Endpoint | Auth |
+|---|---|---|
+| Traccar (`forward.type=json`, also URL-style GET) | `POST/GET /api/v1/adapters/traccar` | `Authorization: Bearer tvx_gw_…` (or `X-Gateway-Key`) |
+| ChirpStack v4 HTTP integration | `POST /api/v1/adapters/chirpstack` | same header; or `?key=tvx_gw_…` |
+
+Things to know:
+
+* A key only works on its own bridge's endpoint (a ChirpStack key on the Traccar endpoint is `401`), and only for its farm.
+* **Header versus `?key=`:** URLs end up in access logs, so use the header whenever the bridge allows it. I could not
+  confirm from documentation that ChirpStack's HTTP integration can set custom headers, which is why the query-string
+  form exists. Check your ChirpStack version; revoke and re-create the key if it ever appears in a log you do not control.
+* Traccar reports speed in **knots**; Travex converts to km/h. Positions marked `valid: false` are ignored.
+* ChirpStack: `up` events produce a position only if your device profile's codec decodes coordinates (top-level
+  `latitude/longitude` or a nested `gps`/`location`/`position`/`coords` object); the **gateway's** own location is never
+  used as the animal's. `status` events update battery. `location` events are used when present. Other events are ignored.
+* Success is `200` even when a record is ignored, unknown or a duplicate (the body says which), so bridges stop retrying.
+  Unreadable bodies are `400`, bad key `401`, rate limit `429` (300 burst, 30/s per bridge), body over 1 MB `413`.
+* Keys are revoked from the same panel; the bridge then gets `401` immediately.
+
+Tested with simulated requests built from the documented payload shapes, through the real endpoints, database and
+browser. **Not tested against a running Traccar or ChirpStack server.** Expect to adjust field names on first contact.
+
 ## What this does and does not cover
 
-* **Covered:** HTTPS JSON from devices or gateways you control, per-device keys,
-  batching, rate limiting, geofence alerts, online/offline detection (a device is offline
-  after 15 minutes of silence).
-* **Not built yet:** adapters for Traccar, ChirpStack/LoRaWAN, MQTT or vendor clouds. A gateway
-  or small bridge script that forwards their messages to `/api/v1/ingest` works today.
-* The rate limiter lives in server memory, so with several server instances each enforces its
-  own limit. Put a shared limiter (for example Redis) in front before scaling out.
+* **Covered:** HTTPS JSON from devices or gateways you control, per-device keys, Traccar and ChirpStack bridges,
+  batching, shared rate limiting, geofence alerts, online/offline detection (a device is offline after 15 minutes of silence).
+* **Not built yet:** MQTT, TTN/other LoRaWAN network servers, and vendor clouds. A small bridge script that forwards
+  their messages to `/api/v1/ingest` works today.
+* **Rate limits** are stored in PostgreSQL (one atomic statement per request), so every server instance shares them.
+  Set `RATE_LIMIT_STORE=memory` to keep them per process (single instance, or local work). The same limiter also
+  protects sign-in (8 attempts, then one more every 112 s per account) and the QGIS proxy.
 * Alerts follow the **newest** fix. A late buffered fix is stored in history but does not
   change alert state.
