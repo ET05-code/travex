@@ -84,27 +84,27 @@ export async function createDataset(db: PrismaClient, spec: DatasetSpec, log: (l
     await db.$executeRaw`
       INSERT INTO "Geofence" ("farmId","name","type","isActive","boundary")
       SELECT ${farm.id}::uuid, 'Paddock', 'KEEP_IN', true,
-             ST_MakeEnvelope(${home.lng} - 0.02, ${home.lat} - 0.02, ${home.lng} + 0.02, ${home.lat} + 0.02, 4326)`;
+             ST_MakeEnvelope(${home.lng}::float8 - 0.02, ${home.lat}::float8 - 0.02, ${home.lng}::float8 + 0.02, ${home.lat}::float8 + 0.02, 4326)`;
     if (spec.fencesPerFarm > 1) {
       await db.$executeRaw`
         INSERT INTO "Geofence" ("farmId","name","type","isActive","boundary")
         SELECT ${farm.id}::uuid, 'Keep out ' || n, 'KEEP_OUT', true,
-               ST_MakeEnvelope(${home.lng} + ((n % 7) - 3) * 0.004, ${home.lat} + ((n % 5) - 2) * 0.005,
-                               ${home.lng} + ((n % 7) - 3) * 0.004 + 0.002, ${home.lat} + ((n % 5) - 2) * 0.005 + 0.002, 4326)
-        FROM generate_series(1, ${spec.fencesPerFarm - 1}) n`;
+               ST_MakeEnvelope(${home.lng}::float8 + ((n % 7) - 3) * 0.004, ${home.lat}::float8 + ((n % 5) - 2) * 0.005,
+                               ${home.lng}::float8 + ((n % 7) - 3) * 0.004 + 0.002, ${home.lat}::float8 + ((n % 5) - 2) * 0.005 + 0.002, 4326)
+        FROM generate_series(1, ${spec.fencesPerFarm - 1}::int) n`;
     }
     fences += spec.fencesPerFarm;
 
     // Devices (with predictable keys) and animals.
     await db.$executeRaw`
       INSERT INTO "Sensor" ("farmId","macAddress","model","status","batteryLevel","apiKeyHash","apiKeyPrefix","apiKeyCreatedAt")
-      SELECT ${farm.id}::uuid, upper(lpad(to_hex(${f} * 1000000 + n), 16, '0')), 'Practice Collar', 'ONLINE', 40 + (n % 60),
+      SELECT ${farm.id}::uuid, upper(lpad(to_hex(${f}::int * 1000000 + n::int), 16, '0')), 'Practice Collar', 'ONLINE', 40 + (n % 60),
              encode(sha256(convert_to('tvx_live_' || rpad('Practice' || lpad(${f}::text,3,'0') || lpad(n::text,6,'0'), 32, 'x'), 'utf8')), 'hex'),
              'tvx_live_Prac', now()
-      FROM generate_series(1, ${spec.animalsPerFarm}) n`;
+      FROM generate_series(1, ${spec.animalsPerFarm}::int) n`;
     await db.$executeRaw`
       INSERT INTO "Livestock" ("farmId","tagNumber","name","species","sex","status","sensorId")
-      SELECT ${farm.id}::uuid, 'P' || ${f} || '-' || lpad(s.n::text, 5, '0'), 'Animal ' || s.n,
+      SELECT ${farm.id}::uuid, 'P' || ${f}::int::text || '-' || lpad(s.n::text, 5, '0'), 'Animal ' || s.n,
              (ARRAY['CATTLE','CATTLE','CATTLE','GOAT','SHEEP'])[1 + (s.n % 5)]::"Species", 'UNKNOWN', 'ACTIVE', s.id
       FROM (SELECT id, (row_number() OVER (ORDER BY "macAddress"))::int AS n FROM "Sensor" WHERE "farmId" = ${farm.id}::uuid) s`;
     animals += spec.animalsPerFarm;
@@ -113,16 +113,16 @@ export async function createDataset(db: PrismaClient, spec: DatasetSpec, log: (l
     const inserted = await db.$executeRaw`
       INSERT INTO "LocationHistory" ("farmId","livestockId","sensorId","recordedAt","location","accuracyMeters","speedKmh")
       SELECT ${farm.id}::uuid, a.id, a."sensorId",
-             date_trunc('minute', now()) - make_interval(mins => (${pings} - g) * ${spec.intervalMinutes}),
+             date_trunc('minute', now()) - make_interval(mins => ((${pings}::int - g::int) * ${spec.intervalMinutes}::int)),
              ST_SetSRID(ST_MakePoint(
-               ${home.lng} + a.reach * 0.011 * sin(g * 0.045 + a.phase) + 0.003 * sin(g * 0.31 + a.phase * 2),
-               ${home.lat} + a.reach * 0.009 * cos(g * 0.037 + a.phase) + 0.003 * cos(g * 0.27 + a.phase)), 4326),
+               ${home.lng}::float8 + a.reach * 0.011 * sin(g * 0.045 + a.phase) + 0.003 * sin(g * 0.31 + a.phase * 2),
+               ${home.lat}::float8 + a.reach * 0.009 * cos(g * 0.037 + a.phase) + 0.003 * cos(g * 0.27 + a.phase)), 4326),
              3 + 9 * abs(sin(g + a.phase)), 0.2 + 2.5 * abs(sin(g * 0.2 + a.phase))
       FROM (SELECT l.id, l."sensorId",
                    (abs(hashtextextended(l.id::text, 7)) % 6283) / 1000.0 AS phase,
                    CASE WHEN abs(hashtextextended(l.id::text, 11)) % 50 = 0 THEN 3.2 ELSE 1 END AS reach
             FROM "Livestock" l WHERE l."farmId" = ${farm.id}::uuid) a
-      CROSS JOIN generate_series(1, ${pings}) g`;
+      CROSS JOIN generate_series(1, ${pings}::int) g`;
     fixes += Number(inserted);
 
     await db.$executeRaw`
