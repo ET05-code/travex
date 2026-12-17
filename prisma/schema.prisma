@@ -58,6 +58,11 @@ enum LivestockStatus {
   DECEASED
 }
 
+enum AuthTokenPurpose {
+  PASSWORD_RESET
+  EMAIL_VERIFY
+}
+
 enum UserRole {
   /// Created the workspace. Can manage billing, members and everything below.
   OWNER
@@ -110,6 +115,7 @@ model Farm {
   geofenceAlerts  GeofenceAlert[]
   gatewayKeys     GatewayKey[]
   invitations     Invitation[]
+  auditEvents     AuditEvent[]
 }
 
 // ───────────────────────────── Accounts ─────────────────────────────
@@ -126,6 +132,8 @@ model User {
   phone        String?  @unique @db.VarChar(16)
   /// scrypt hash in the form `scrypt$N$r$p$salt$hash`. Never the password.
   passwordHash String
+  /// Set when the person proves they control the address (by using a link sent to it).
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
   role         UserRole @default(VIEWER)
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(3)
@@ -133,10 +141,35 @@ model User {
   farm     Farm      @relation(fields: [farmId], references: [id], onDelete: Restrict)
   sessions Session[]
   invited  Invitation[]
+  audits   AuditEvent[]
+  authTokens AuthToken[]
 
   /// Target of the composite foreign key from Session.
   @@unique([id, farmId])
   @@index([farmId])
+}
+
+/// An append-only record of who did what. Never holds secrets: summaries are written by code, not copied from input.
+/// A trigger (see the constraints migration) blocks edits and deletes.
+model AuditEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  farmId     String   @db.Uuid
+  /// Null once the person's account is deleted (the label below remains).
+  actorId    String?  @db.Uuid
+  /// Email (or "system") at the time, so the log still reads correctly after the account is gone.
+  actorLabel String   @db.VarChar(254)
+  /// Dotted lower-case name, e.g. team.role_changed.
+  action     String   @db.VarChar(64)
+  targetType String?  @db.VarChar(32)
+  targetId   String?  @db.VarChar(64)
+  summary    String   @db.VarChar(300)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  farm  Farm  @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([farmId, createdAt(sort: Desc)])
+  @@index([farmId, action, createdAt(sort: Desc)])
 }
 
 /// A one-time link that lets one specific email address join a farm with a fixed role.
@@ -163,6 +196,24 @@ model Invitation {
 
 /// A signed-in browser. The cookie holds a random token; only its SHA-256 hash
 /// is stored, so a leaked database cannot be used to hijack sessions.
+/// One-time links for resetting a password or verifying an email. Only a SHA-256 of the link token is stored.
+model AuthToken {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  farmId    String           @db.Uuid
+  userId    String           @db.Uuid
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique @db.VarChar(64)
+  expiresAt DateTime         @db.Timestamptz(3)
+  /// Set the moment a token is spent or replaced, so it can never work twice.
+  usedAt    DateTime?        @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId, farmId], references: [id, farmId], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
 model Session {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   farmId    String   @db.Uuid

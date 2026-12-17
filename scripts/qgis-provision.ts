@@ -11,6 +11,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { db as defaultDb } from "../lib/db";
+import { recordAuditSafe } from "../lib/audit/log";
 import { listProvisioned, provisionFarmAccess, revokeFarmAccess } from "../lib/qgis/provision";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,11 +39,14 @@ async function main(): Promise<void> {
     } else if (command === "create" && ref) {
       const farmId = await resolveFarm(db, ref);
       const result = await provisionFarmAccess(db, farmId, { rotatePassword: flags.includes("--rotate-password") });
+      await recordAuditSafe(db, { farmId, actor: { id: null, label: "system (qgis:provision)" }, action: "qgis.provisioned", targetType: "farm", targetId: farmId, summary: result.password ? "Issued read-only QGIS access (new password)" : "Confirmed read-only QGIS access" });
       console.log(`Farm:    ${farmId}\nRole:    ${result.role}\nSchema:  ${result.schema} (views: geofences, animals, tracks, alerts)`);
       console.log(result.password ? `Password: ${result.password}\n(shown once, store it in a password manager or a pg_service file)` : "Password: unchanged (use --rotate-password to issue a new one)");
     } else if (command === "revoke" && ref) {
       const farmId = await resolveFarm(db, ref);
-      console.log((await revokeFarmAccess(db, farmId)) ? `Revoked QGIS access for ${farmId}.` : `${farmId} had no QGIS role.`);
+      const revoked = await revokeFarmAccess(db, farmId);
+      if (revoked) await recordAuditSafe(db, { farmId, actor: { id: null, label: "system (qgis:provision)" }, action: "qgis.revoked", targetType: "farm", targetId: farmId, summary: "Revoked QGIS access" });
+      console.log((revoked) ? `Revoked QGIS access for ${farmId}.` : `${farmId} had no QGIS role.`);
     } else {
       console.error("Usage: qgis-provision create|revoke <farm-id|email>  |  list");
       process.exitCode = 2;

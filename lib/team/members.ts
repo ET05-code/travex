@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 import { assertUuid, errorText, type Db } from "@/lib/spatial/geo";
 import type { TenantRole } from "@/lib/tenant";
 import { assignableRoles, canManageMember, isTeamRole } from "@/lib/team/policy";
+import { recordAudit } from "@/lib/audit/log";
 import { passwordProblem } from "@/lib/validation/password";
 
 /**
@@ -30,7 +31,11 @@ export interface Actor {
   id: string;
   farmId: string;
   role: TenantRole;
+  /** Shown in the audit log (the actor's email). Falls back to the id. */
+  label?: string;
 }
+
+const who = (actor: Actor) => ({ id: actor.id, label: actor.label ?? actor.id });
 
 export interface Member {
   id: string;
@@ -124,6 +129,7 @@ export async function createInvitation(
       data: { farmId: actor.farmId, email, role: toDbRole(role), tokenHash: hashInviteToken(token), invitedById: actor.id, expiresAt },
       select: { id: true },
     });
+    await recordAudit(tx, { farmId: actor.farmId, actor: who(actor), action: "team.invite_created", targetType: "invitation", targetId: row.id, summary: `Invited ${email} as ${role}` });
     return { id: row.id, token, email, expiresAt };
   });
 }
@@ -141,6 +147,9 @@ export async function revokeInvitation(db: Db, actor: Actor, invitationId: strin
     where: { id: invitationId, farmId: actor.farmId, acceptedAt: null, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  if (result.count > 0) {
+    await recordAudit(db, { farmId: actor.farmId, actor: who(actor), action: "team.invite_revoked", targetType: "invitation", targetId: invitationId, summary: `Revoked an invitation for the ${toRole(invitation.role)} role` });
+  }
   return result.count > 0;
 }
 
@@ -204,6 +213,7 @@ export async function acceptInvitation(
         data: { farmId: invitation.farmId, fullName, email: invitation.email, passwordHash, role: invitation.role },
         select: { id: true, farmId: true },
       });
+      await recordAudit(tx, { farmId: user.farmId, actor: { id: user.id, label: invitation.email }, action: "team.invite_accepted", targetType: "user", targetId: user.id, summary: `${invitation.email} joined as ${toRole(invitation.role)}` });
       return { userId: user.id, farmId: user.farmId };
     });
   } catch (error) {
@@ -223,10 +233,11 @@ export async function changeMemberRole(db: PrismaClient, actor: Actor, targetId:
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`team:${actor.farmId}`}, 0))`;
     // Scoped to the actor's farm: another farm's member simply does not exist here.
-    const target = await tx.user.findFirst({ where: { id: targetId, farmId: actor.farmId }, select: { role: true } });
+    const target = await tx.user.findFirst({ where: { id: targetId, farmId: actor.farmId }, select: { role: true, email: true, fullName: true } });
     if (!target) throw new TeamError("That member was not found.");
     if (!canManageMember(actor.role, toRole(target.role))) throw new TeamError("You cannot change that member's role.");
     await tx.user.update({ where: { id: targetId }, data: { role: toDbRole(role) } });
+    await recordAudit(tx, { farmId: actor.farmId, actor: who(actor), action: "team.role_changed", targetType: "user", targetId, summary: `Changed ${target.email ?? target.fullName} from ${toRole(target.role)} to ${role}` });
   });
 }
 
@@ -237,9 +248,10 @@ export async function removeMember(db: PrismaClient, actor: Actor, targetId: str
 
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`team:${actor.farmId}`}, 0))`;
-    const target = await tx.user.findFirst({ where: { id: targetId, farmId: actor.farmId }, select: { role: true } });
+    const target = await tx.user.findFirst({ where: { id: targetId, farmId: actor.farmId }, select: { role: true, email: true, fullName: true } });
     if (!target) throw new TeamError("That member was not found.");
     if (!canManageMember(actor.role, toRole(target.role))) throw new TeamError("You cannot remove that member.");
+    await recordAudit(tx, { farmId: actor.farmId, actor: who(actor), action: "team.member_removed", targetType: "user", targetId, summary: `Removed ${target.email ?? target.fullName} (${toRole(target.role)})` });
     // Their sessions go with them (ON DELETE CASCADE), so they are signed out everywhere at once.
     await tx.user.delete({ where: { id: targetId } });
   });

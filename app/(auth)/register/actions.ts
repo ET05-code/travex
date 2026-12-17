@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { hashPassword } from "@/lib/auth/password";
 import { normalizeEmail, toE164 } from "@/lib/auth/identity";
 import { createSession } from "@/lib/auth/session";
+import { sendVerificationEmail } from "@/lib/auth/recovery";
+import { getAppUrl, getMailer } from "@/lib/mail/shared";
 import { db } from "@/lib/db";
 import { errorText } from "@/lib/spatial/geo";
 import {
@@ -94,6 +96,8 @@ export async function registerAction(input: unknown): Promise<RegisterResult> {
     });
 
     await createSession(user.id, user.farmId);
+    // Best effort and only when email is set up: a failure here must never block a new account.
+    if (email) void sendVerificationEmail(db, getMailer(), getAppUrl(), user.id).catch((e: unknown) => console.error("verification email failed:", e instanceof Error ? e.message : e));
     return { ok: true, tenantSlug: slug, redirectTo: "/dashboard" };
   } catch (error) {
     const text = errorText(error);

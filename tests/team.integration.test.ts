@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { verifyPassword } from "../lib/auth/password";
 import { db } from "../lib/db";
+import { purgeFarms } from "./helpers/cleanup";
 import {
   TeamError, acceptInvitation, changeMemberRole, createInvitation, describeInvitation, hashInviteToken,
   listMembers, listPendingInvitations, removeMember, revokeInvitation, type Actor,
@@ -40,12 +41,7 @@ describe("team management (PostgreSQL)", () => {
   });
 
   after(async () => {
-    for (const id of farmIds) {
-      await db.$executeRaw`DELETE FROM "Invitation" WHERE "farmId" = ${id}::uuid`;
-      await db.$executeRaw`DELETE FROM "Session" WHERE "farmId" = ${id}::uuid`;
-      await db.$executeRaw`DELETE FROM "User" WHERE "farmId" = ${id}::uuid`;
-      await db.$executeRaw`DELETE FROM "Farm" WHERE "id" = ${id}::uuid`;
-    }
+    await purgeFarms(db, farmIds);
     await db.$disconnect();
   });
 

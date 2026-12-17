@@ -16,7 +16,10 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "simulate": "tsx scripts/simulate-tracker.ts",
-    "qgis:provision": "tsx scripts/qgis-provision.ts"
+    "qgis:provision": "tsx scripts/qgis-provision.ts",
+    "db:app-role": "tsx scripts/app-role.ts",
+    "load:dataset": "tsx scripts/load/dataset.ts",
+    "load:test": "tsx scripts/load/load-test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -32,6 +35,7 @@
     "lucide-react": "^1.66.0",
     "maplibre-gl": "^6.22.0",
     "next": "15.5.28",
+    "nodemailer": "^7.0.13",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "tailwind-merge": "^3.7.0",
@@ -41,6 +45,7 @@
     "@eslint/eslintrc": "^3.3.7",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "autoprefixer": "^10.6.2",

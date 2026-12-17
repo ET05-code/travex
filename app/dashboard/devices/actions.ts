@@ -14,6 +14,7 @@ import { getTenantSession } from "@/lib/session";
 import { canWrite } from "@/lib/tenant";
 import { assertUuid, SpatialInputError } from "@/lib/spatial/geo";
 import { reconcileAlerts } from "@/lib/spatial/alerts";
+import { auditFor } from "@/lib/audit/session";
 
 const READ_ONLY: DeviceActionState = { ok: false, message: "Your role cannot change devices." };
 
@@ -42,6 +43,7 @@ export async function registerDeviceAction(
       macAddress: text(formData, "mac"),
       model: text(formData, "model").slice(0, 80) || null,
     });
+    await auditFor(session, "device.registered", { summary: `Registered device ${device.macAddress}`, targetType: "device", targetId: device.id });
     revalidatePath("/dashboard", "layout");
     return {
       ok: true,
@@ -63,6 +65,7 @@ export async function rotateKeyAction(sensorId: string): Promise<DeviceActionSta
     assertUuid(sensorId, "sensorId");
     const rotated = await rotateDeviceKey(db, session.tenant.id, sensorId);
     if (!rotated) return { ok: false, message: "That device was not found." };
+    await auditFor(session, "device.key_rotated", { summary: `Rotated the key of device ${rotated.macAddress}`, targetType: "device", targetId: sensorId });
     revalidatePath("/dashboard/devices");
     return { ok: true, message: "New key issued. The old one no longer works.", apiKey: rotated.apiKey, macAddress: rotated.macAddress };
   } catch (error) {
@@ -84,6 +87,7 @@ export async function assignDeviceAction(
     assertUuid(livestockId, "livestockId");
     await assignDevice(db, session.tenant.id, livestockId, sensorId);
     await reconcileAlerts(db, session.tenant.id);
+    await auditFor(session, "device.assigned", { summary: "Assigned a device to an animal", targetType: "device", targetId: sensorId });
     revalidatePath("/dashboard", "layout");
     return { ok: true, message: "Device assigned." };
   } catch (error) {
@@ -103,6 +107,7 @@ export async function unassignDeviceAction(
     assertUuid(livestockId, "livestockId");
     await assignDevice(db, session.tenant.id, livestockId, null);
     await reconcileAlerts(db, session.tenant.id);
+    await auditFor(session, "device.unassigned", { summary: "Removed a device from an animal", targetType: "device" });
     revalidatePath("/dashboard", "layout");
     return { ok: true, message: "Device removed from the animal." };
   } catch (error) {
@@ -123,6 +128,7 @@ export async function retireDeviceAction(
     const done = await decommissionDevice(db, session.tenant.id, sensorId);
     if (!done) return { ok: false, message: "That device was not found." };
     await reconcileAlerts(db, session.tenant.id);
+    await auditFor(session, "device.retired", { summary: "Retired a device", targetType: "device", targetId: sensorId });
     revalidatePath("/dashboard", "layout");
     return { ok: true, message: "Device retired." };
   } catch (error) {

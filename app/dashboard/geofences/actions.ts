@@ -8,6 +8,7 @@ import { assertUuid, SpatialInputError } from "@/lib/spatial/geo";
 import { buildRing, type Vertex } from "@/lib/map/draw";
 import { reconcileAlerts } from "@/lib/spatial/alerts";
 import { createGeofence, deleteGeofence, updateGeofence } from "@/lib/spatial/geofences";
+import { auditFor } from "@/lib/audit/session";
 
 export interface CreateFenceState {
   ok: boolean;
@@ -65,6 +66,7 @@ export async function createRectangleFenceAction(
     return { ok: false, message: "Could not create the fence. Please try again." };
   }
 
+  await auditFor(session, "geofence.created", { summary: `Created ${type === "KEEP_OUT" ? "keep-out" : "keep-in"} fence “${name}”`, targetType: "geofence" });
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: `Created “${name}”.` };
 }
@@ -112,6 +114,7 @@ export async function createDrawnFenceAction(input: DrawnFenceInput): Promise<Cr
     return { ok: false, message: "Could not save the fence. Please try again." };
   }
 
+  await auditFor(session, "geofence.created", { summary: `Drew ${type === "KEEP_OUT" ? "keep-out" : "keep-in"} fence “${name}”`, targetType: "geofence" });
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: `Saved “${name}”.` };
 }
@@ -125,6 +128,7 @@ export async function toggleGeofenceAction(formData: FormData): Promise<void> {
   assertUuid(id, "id");
   await updateGeofence(db, session.tenant.id, id, { isActive: field(formData, "next") === "true" });
   await reconcileAlerts(db, session.tenant.id);
+  await auditFor(session, "geofence.toggled", { summary: `Turned a fence ${field(formData, "next") === "true" ? "on" : "off"}`, targetType: "geofence", targetId: id });
   revalidatePath("/dashboard", "layout");
 }
 
@@ -136,5 +140,6 @@ export async function deleteGeofenceAction(formData: FormData): Promise<void> {
   const id = field(formData, "id");
   assertUuid(id, "id");
   await deleteGeofence(db, session.tenant.id, id);
+  await auditFor(session, "geofence.deleted", { summary: "Deleted a fence", targetType: "geofence", targetId: id });
   revalidatePath("/dashboard", "layout");
 }

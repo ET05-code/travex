@@ -150,6 +150,114 @@ export async function recordLocation(
   return { status: "inserted", breaches, alertsOpened, alertsResolved };
 }
 
+export interface BatchResult {
+  /** Fixes stored (new rows). */
+  inserted: number;
+  /** Fixes whose (sensor, time) was already stored. */
+  duplicates: number;
+  /** True when no animal wears the sensor, so nothing was stored. */
+  unassigned: boolean;
+  /** Net alert changes after applying the newest fix. */
+  alertsOpened: number;
+  alertsResolved: number;
+}
+
+/**
+ * Stores many fixes of ONE sensor in a single statement, instead of three or four round trips per fix.
+ * Same rules as `recordLocation`: the animal is found by (sensorId, farmId); duplicates are ignored; the sensor's
+ * "latest" columns move only forward in time; alerts follow the newest position and are evaluated once, for it.
+ * The alert counts are the net change after the whole batch (open-then-resolve inside one batch shows as nothing).
+ */
+export async function recordLocationBatch(
+  db: Db,
+  farmId: string,
+  sensorId: string,
+  fixes: ReadonlyArray<Omit<GpsFix, "sensorId">>,
+): Promise<BatchResult> {
+  assertUuid(farmId, "farmId");
+  assertUuid(sensorId, "sensorId");
+  if (fixes.length === 0) return { inserted: 0, duplicates: 0, unassigned: false, alertsOpened: 0, alertsResolved: 0 };
+  if (fixes.length > 5000) throw new SpatialInputError("At most 5000 fixes per batch.");
+  for (const fix of fixes) {
+    assertLngLat({ lng: fix.lng, lat: fix.lat });
+    if (Number.isNaN(fix.recordedAt.getTime())) throw new SpatialInputError("recordedAt must be a valid date.");
+    assertOptionalNonNegative(fix.accuracyMeters, "accuracyMeters");
+    assertOptionalNonNegative(fix.speedKmh, "speedKmh");
+    if (fix.batteryLevel != null && !(Number.isInteger(fix.batteryLevel) && fix.batteryLevel >= 0 && fix.batteryLevel <= 100)) {
+      throw new SpatialInputError("batteryLevel must be an integer from 0 to 100.");
+    }
+  }
+  // Optional numbers travel as -1 ("none") because every legitimate value is >= 0.
+  const lngs = fixes.map((f) => f.lng);
+  const lats = fixes.map((f) => f.lat);
+  const times = fixes.map((f) => f.recordedAt.toISOString());
+  const accs = fixes.map((f) => f.accuracyMeters ?? -1);
+  const speeds = fixes.map((f) => f.speedKmh ?? -1);
+  const batteries = fixes.map((f) => f.batteryLevel ?? -1);
+
+  const rows = await db.$queryRaw<Array<{ assigned: number; inserted: number; latest: number; livestockId: string | null; lng: number; lat: number; ts: Date }>>`
+    WITH input AS (
+      SELECT t.lng, t.lat, t.at_text::timestamptz AS ts, NULLIF(t.acc, -1) AS acc, NULLIF(t.spd, -1) AS spd, NULLIF(t.bat, -1)::smallint AS bat, t.ord
+      FROM unnest(${lngs}::float8[], ${lats}::float8[], ${times}::text[], ${accs}::float8[], ${speeds}::float8[], ${batteries}::int[])
+           WITH ORDINALITY AS t(lng, lat, at_text, acc, spd, bat, ord)
+    ),
+    newest AS (
+      SELECT i.lng, i.lat, i.ts FROM input i ORDER BY i.ts DESC, i.ord DESC LIMIT 1
+    ),
+    target AS (
+      SELECT l."id" AS livestock_id FROM "Livestock" l
+      WHERE l."sensorId" = ${sensorId}::uuid AND l."farmId" = ${farmId}::uuid
+    ),
+    ins AS (
+      INSERT INTO "LocationHistory" ("farmId", "livestockId", "sensorId", "recordedAt", "location", "accuracyMeters", "speedKmh")
+      SELECT ${farmId}::uuid, target.livestock_id, ${sensorId}::uuid, i.ts,
+             ST_SetSRID(ST_MakePoint(i.lng, i.lat), 4326), i.acc, i.spd
+      FROM input i, target
+      ON CONFLICT ("sensorId", "recordedAt") DO NOTHING
+      RETURNING "id"
+    ),
+    upd AS (
+      UPDATE "Sensor" s
+      SET "lastLocation" = ST_SetSRID(ST_MakePoint(n.lng, n.lat), 4326),
+          "lastPingAt" = n.ts,
+          "batteryLevel" = COALESCE(
+            (SELECT i.bat FROM input i WHERE i.bat IS NOT NULL AND (s."lastPingAt" IS NULL OR i.ts > s."lastPingAt")
+             ORDER BY i.ts DESC, i.ord DESC LIMIT 1),
+            s."batteryLevel"),
+          "status" = CASE
+            WHEN s."status" IN ('FAULT', 'DECOMMISSIONED') THEN s."status"
+            WHEN COALESCE(
+                   (SELECT i.bat FROM input i WHERE i.bat IS NOT NULL AND (s."lastPingAt" IS NULL OR i.ts > s."lastPingAt")
+                    ORDER BY i.ts DESC, i.ord DESC LIMIT 1),
+                   s."batteryLevel") <= ${LOW_BATTERY_THRESHOLD}
+              THEN 'LOW_BATTERY'::"SensorStatus"
+            ELSE 'ONLINE'::"SensorStatus"
+          END,
+          "updatedAt" = now()
+      FROM newest n
+      WHERE s."id" = ${sensorId}::uuid AND s."farmId" = ${farmId}::uuid
+        AND (s."lastPingAt" IS NULL OR s."lastPingAt" < n.ts)
+      RETURNING s."id"
+    )
+    SELECT (SELECT count(*) FROM target)::int AS assigned,
+           (SELECT count(*) FROM ins)::int AS inserted,
+           (SELECT count(*) FROM upd)::int AS latest,
+           (SELECT livestock_id FROM target) AS "livestockId",
+           (SELECT lng FROM newest) AS lng, (SELECT lat FROM newest) AS lat, (SELECT ts FROM newest) AS ts`;
+
+  const outcome = rows[0];
+  if (!outcome || outcome.assigned === 0) return { inserted: 0, duplicates: 0, unassigned: true, alertsOpened: 0, alertsResolved: 0 };
+  const result: BatchResult = { inserted: outcome.inserted, duplicates: fixes.length - outcome.inserted, unassigned: false, alertsOpened: 0, alertsResolved: 0 };
+  if (outcome.inserted > 0 && outcome.latest > 0 && outcome.livestockId) {
+    const point = { lng: outcome.lng, lat: outcome.lat };
+    const breaches = await findBreaches(db, farmId, point);
+    const synced = await syncAlerts(db, farmId, outcome.livestockId, outcome.ts, point, breaches.map((fence) => fence.id));
+    result.alertsOpened = synced.opened;
+    result.alertsResolved = synced.resolved;
+  }
+  return result;
+}
+
 export interface TrackPoint {
   /** BigInt serialised as a string so it survives JSON. */
   id: string;
