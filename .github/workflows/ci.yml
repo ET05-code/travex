@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # CI-only credentials for the throwaway service container below; nothing here is a real secret.
+  DATABASE_URL: postgresql://travex:travex_ci@localhost:5432/travex?schema=public
+  SHADOW_DATABASE_URL: postgresql://travex:travex_ci@localhost:5432/travex_shadow?schema=public
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: travex
+          POSTGRES_PASSWORD: travex_ci
+          POSTGRES_DB: travex
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U travex -d travex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Schema is valid
+        run: npx prisma validate
+
+      - name: Create the shadow database
+        run: PGPASSWORD=travex_ci psql -h localhost -U travex -d travex -c 'CREATE DATABASE travex_shadow'
+
+      # Applies every migration, in order, to an empty database. This is the check that the hand-written
+      # migrations are real SQL that PostgreSQL accepts.
+      - name: Apply all migrations to an empty database
+        run: npx prisma migrate deploy
+
+      # Fails when prisma/schema.prisma and the migrations disagree, i.e. a schema change without a migration
+      # (or a hand-written migration that does not produce what the schema says).
+      - name: No drift between migrations and schema.prisma
+        run: >-
+          npx prisma migrate diff
+          --from-migrations prisma/migrations
+          --to-schema-datamodel prisma/schema.prisma
+          --shadow-database-url "$SHADOW_DATABASE_URL"
+          --exit-code
+
+      - name: Lint
+        run: npm run lint -- --max-warnings 0
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Integration tests (real PostgreSQL + PostGIS)
+        run: npm run test:integration
+
+      - name: Build
+        run: npm run build
+
+  # The QGIS tests need QGIS Server and PyQGIS. They skip themselves when those are absent, so this job is the only
+  # place they run. It is advisory until it has been seen green on GitHub's runners (it was developed against
+  # QGIS 3.34 on Ubuntu 24.04); remove `continue-on-error` once it has.
+  qgis:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: travex
+          POSTGRES_PASSWORD: travex_ci
+          POSTGRES_DB: travex
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U travex -d travex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install QGIS Server and PyQGIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qgis-server python3-qgis postgresql-client
+          test -x /usr/bin/qgis_mapserver && /usr/bin/python3 -c "import qgis.core; print('PyQGIS', qgis.core.Qgis.version())"
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      - name: QGIS tests
+        env:
+          QGIS_PYTHON: /usr/bin/python3
+          # All three must have run for real: a silent skip would hide a broken install.
+          QGIS_TESTS_REQUIRED: "1"
+        run: npx tsx --test tests/qgis.integration.test.ts tests/qgis-proxy.integration.test.ts

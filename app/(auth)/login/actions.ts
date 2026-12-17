@@ -41,7 +41,7 @@ export async function loginAction(input: unknown): Promise<LoginResult> {
     return { ok: false, errors: {}, formError: GENERIC_FAILURE };
   }
 
-  if (isRateLimited(identifier)) {
+  if (await isRateLimited(identifier)) {
     return {
       ok: false,
       errors: {},
@@ -59,11 +59,11 @@ export async function loginAction(input: unknown): Promise<LoginResult> {
     user?.passwordHash ?? (await getDummyHash()),
   );
   if (!user || !passwordOk) {
-    recordFailure(identifier);
+    await recordFailure(identifier);
     return { ok: false, errors: {}, formError: GENERIC_FAILURE };
   }
 
-  clearFailures(identifier);
+  await clearFailures(identifier);
   await createSession(user.id, user.farmId);
   return { ok: true, redirectTo: "/dashboard" };
 }

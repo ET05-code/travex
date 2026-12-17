@@ -4,7 +4,8 @@ import { generateDeviceKey, hashDeviceKey, looksLikeDeviceKey, readDeviceKey } f
 import { normalizeMac } from "../lib/devices/mac";
 import { MAX_FIXES_PER_REQUEST, PayloadError, parseIngestBody } from "../lib/devices/payload";
 import { OFFLINE_AFTER_MINUTES, formatAgo, isOnline } from "../lib/devices/status";
-import { takeDeviceToken } from "../lib/devices/throttle";
+import { DEVICE_LIMIT } from "../lib/devices/throttle";
+import { MemoryBuckets } from "../lib/ratelimit/memory";
 import { classifyAnimal } from "../lib/map/types";
 
 const NOW = new Date("2026-12-16T12:00:00.000Z");
@@ -132,19 +133,34 @@ describe("device status", () => {
   });
 });
 
-describe("device throttle", () => {
-  it("allows a burst, then asks the device to wait, then recovers", () => {
-    const id = `t-${Math.random()}`;
+describe("memory token bucket", () => {
+  const spec = DEVICE_LIMIT;
+  it("allows a burst, then asks the caller to wait, then recovers", () => {
+    const buckets = new MemoryBuckets();
     const t0 = 1_000_000;
-    for (let i = 0; i < 60; i += 1) assert.equal(takeDeviceToken(id, t0), 0);
-    assert.ok(takeDeviceToken(id, t0) > 0);
-    assert.equal(takeDeviceToken(id, t0 + 2_000), 0);
+    for (let i = 0; i < 60; i += 1) assert.equal(buckets.take("d", spec, t0).allowed, true);
+    const refused = buckets.take("d", spec, t0);
+    assert.equal(refused.allowed, false);
+    assert.ok(refused.retryAfterSeconds >= 1);
+    assert.equal(buckets.take("d", spec, t0 + 2_000).allowed, true);
   });
-  it("keeps devices independent", () => {
-    const a = `a-${Math.random()}`;
-    for (let i = 0; i < 60; i += 1) takeDeviceToken(a, 5_000_000);
-    assert.ok(takeDeviceToken(a, 5_000_000) > 0);
-    assert.equal(takeDeviceToken(`b-${Math.random()}`, 5_000_000), 0);
+  it("keeps keys independent", () => {
+    const buckets = new MemoryBuckets();
+    for (let i = 0; i < 60; i += 1) buckets.take("a", spec, 5_000_000);
+    assert.equal(buckets.take("a", spec, 5_000_000).allowed, false);
+    assert.equal(buckets.take("b", spec, 5_000_000).allowed, true);
+  });
+  it("peeks without spending a token and can be cleared", () => {
+    const buckets = new MemoryBuckets();
+    const tiny = { capacity: 2, refillPerSecond: 0.001 };
+    assert.equal(buckets.isEmpty("k", tiny, 0), false);
+    buckets.take("k", tiny, 0);
+    assert.equal(buckets.isEmpty("k", tiny, 0), false);
+    buckets.take("k", tiny, 0);
+    assert.equal(buckets.isEmpty("k", tiny, 0), true);
+    assert.equal(buckets.isEmpty("k", tiny, 0), true); // peeking twice changes nothing
+    buckets.clear("k");
+    assert.equal(buckets.isEmpty("k", tiny, 0), false);
   });
 });
 

@@ -119,6 +119,19 @@ export function installLayers(map: MapLibreMap, withLabels: boolean): void {
   }
 }
 
+/** Idempotent. Drawn under the app's own layers so live markers and fences stay on top. */
+export function installQgisOverlay(map: MapLibreMap, tileUrl: string | null): void {
+  if (!tileUrl) return;
+  if (!map.getSource("qgis-overlay")) {
+    map.addSource("qgis-overlay", { type: "raster", tiles: [tileUrl], tileSize: 256, maxzoom: 19 });
+  }
+  if (!map.getLayer("qgis-overlay")) {
+    const firstAppLayer = layers(false)[0]?.id;
+    map.addLayer({ id: "qgis-overlay", type: "raster", source: "qgis-overlay", paint: { "raster-opacity": 0.9 } },
+      firstAppLayer && map.getLayer(firstAppLayer) ? firstAppLayer : undefined);
+  }
+}
+
 export function setSourceData(map: MapLibreMap, id: SourceId, data: FeatureCollection): void {
   (map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
 }

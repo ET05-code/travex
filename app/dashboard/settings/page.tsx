@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { getTenantSession } from "@/lib/session";
-import { PLAN_LABELS, ROLE_LABELS, type TenantRole } from "@/lib/tenant";
+import { TeamPanel } from "@/components/settings/team-panel";
+import { listMembers, listPendingInvitations } from "@/lib/team/members";
+import { assignableRoles, canManageMember, canManageTeam } from "@/lib/team/policy";
+import { PLAN_LABELS } from "@/lib/tenant";
 
 export const metadata: Metadata = { title: "Tenant Settings" };
 
 export default async function SettingsPage() {
   const session = await getTenantSession();
 
-  // Explicit select: the password hash must never leave the database layer.
-  const members = await db.user.findMany({
-    where: { farmId: session.tenant.id },
-    select: { id: true, fullName: true, email: true, phone: true, role: true, createdAt: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const role = session.user.role;
+  const [members, invitations] = await Promise.all([
+    listMembers(db, session.tenant.id),
+    canManageTeam(role) ? listPendingInvitations(db, session.tenant.id) : Promise.resolve([]),
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
@@ -40,27 +42,19 @@ export default async function SettingsPage() {
         </dl>
       </section>
 
-      <section aria-labelledby="members-heading" className="rounded-xl border border-white/10 bg-slate-900/60">
-        <h2 id="members-heading" className="border-b border-white/10 px-5 py-3 text-sm font-semibold text-white">
-          Members ({members.length})
-        </h2>
-        <ul className="divide-y divide-white/5">
-          {members.map((member) => (
-            <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
-              <div className="min-w-0">
-                <p className="truncate text-slate-100">
-                  {member.fullName}
-                  {member.id === session.user.id ? <span className="ml-2 text-xs text-emerald-300">You</span> : null}
-                </p>
-                <p className="truncate text-xs text-slate-500">{member.email ?? member.phone}</p>
-              </div>
-              <span className="rounded-full bg-white/5 px-2.5 py-0.5 text-xs text-slate-300">
-                {ROLE_LABELS[member.role.toLowerCase() as TenantRole]}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <TeamPanel
+        canManage={canManageTeam(role)}
+        assignable={assignableRoles(role)}
+        members={members.map((m) => ({
+          id: m.id,
+          fullName: m.fullName,
+          contact: m.email ?? m.phone ?? "",
+          role: m.role,
+          isYou: m.id === session.user.id,
+          manageable: m.id !== session.user.id && canManageMember(role, m.role),
+        }))}
+        invitations={invitations.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt.toISOString() }))}
+      />
     </div>
   );
 }

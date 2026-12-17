@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { MAX_VERTICES, buildRing, isSimplePolygon, type Vertex } from "../lib/map/draw";
 import { animalsToGeoJSON, boundsOf, fencesToGeoJSON, trackToGeoJSON } from "../lib/map/geojson";
-import { buildStyle, readMapConfig } from "../lib/map/style";
+import { buildStyle, parseOverlayLayers, qgisOverlayTileUrl, readMapConfig } from "../lib/map/style";
 import type { MapAnimal, MapFence } from "../lib/map/types";
 
 const square: Vertex[] = [[0, 0], [2, 0], [2, 2], [0, 2]];
@@ -73,6 +74,12 @@ describe("map style", () => {
     assert.equal(typeof style, "object");
     assert.ok(JSON.stringify(style).includes("tile.openstreetmap.org"));
   });
+  it("contacts no third party for fonts unless a glyph server is configured", () => {
+    const none = JSON.stringify(buildStyle(readMapConfig({})));
+    assert.ok(!none.includes("glyphs") && !none.includes("demotiles"));
+    const own = buildStyle(readMapConfig({ NEXT_PUBLIC_MAP_GLYPHS_URL: "https://f.test/{fontstack}/{range}.pbf" }));
+    assert.ok(typeof own === "object" && own.glyphs === "https://f.test/{fontstack}/{range}.pbf");
+  });
   it("lets a style URL or tile URL override the default", () => {
     assert.equal(buildStyle(readMapConfig({ NEXT_PUBLIC_MAP_STYLE_URL: "https://x.test/style.json" })), "https://x.test/style.json");
     const custom = JSON.stringify(buildStyle(readMapConfig({ NEXT_PUBLIC_MAP_TILES_URL: "https://t.test/{z}/{x}/{y}.png" })));
@@ -83,5 +90,31 @@ describe("map style", () => {
     assert.ok(without.includes("openstreetmap"));
     const withSat = JSON.stringify(buildStyle(readMapConfig({ NEXT_PUBLIC_MAP_SATELLITE_TILES_URL: "https://s.test/{z}/{x}/{y}.jpg" }), "satellite"));
     assert.ok(withSat.includes("s.test"));
+  });
+});
+
+describe("QGIS overlay config", () => {
+  it("keeps only known layers, once, in order", () => {
+    assert.deepEqual(parseOverlayLayers(" geofences, tracks ,geofences,evil,"), ["geofences", "tracks"]);
+    assert.deepEqual(parseOverlayLayers(undefined), []);
+    assert.deepEqual(readMapConfig({ NEXT_PUBLIC_QGIS_OVERLAY_LAYERS: "alerts" }).qgisOverlayLayers, ["alerts"]);
+    assert.deepEqual(readMapConfig({}).qgisOverlayLayers, []);
+  });
+  it("builds a tile URL that the proxy's allowlist accepts, and none when no layers", () => {
+    assert.equal(qgisOverlayTileUrl([]), null);
+    const url = qgisOverlayTileUrl(["geofences", "tracks"])!;
+    assert.ok(url.startsWith("/api/qgis?"));
+    assert.ok(url.includes("BBOX={bbox-epsg-3857}"));
+    assert.ok(url.includes("LAYERS=geofences,tracks"));
+  });
+});
+
+describe("browser-side env access", () => {
+  it("spells out every NEXT_PUBLIC variable literally, because Next.js only inlines those", () => {
+    const source = readFileSync(new URL("../lib/map/style.ts", import.meta.url), "utf8");
+    const read = new Set([...source.matchAll(/env\.(NEXT_PUBLIC_[A-Z_]+)/g)].map((m) => m[1]));
+    const inlined = new Set([...source.matchAll(/process\.env\.(NEXT_PUBLIC_[A-Z_]+)/g)].map((m) => m[1]));
+    assert.ok(read.size >= 6);
+    for (const name of read) assert.ok(inlined.has(name!), `${name} must appear as process.env.${name} so the browser build includes it`);
   });
 });

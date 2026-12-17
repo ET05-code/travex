@@ -1,33 +1,25 @@
+import { clearBucket, isBucketEmpty, takeToken, type BucketSpec } from "@/lib/ratelimit";
+
 /**
- * Minimal sign-in throttle: at most MAX_FAILURES wrong attempts per identifier
- * in WINDOW_MS. State lives in this server process only, which is fine for
- * development and a single server. Behind several instances or serverless
- * functions, move it to a shared store (Redis, or a database table).
+ * Sign-in throttle, shared across server instances.
+ *
+ * Each wrong attempt spends one token from a bucket of 8; it refills one token
+ * about every two minutes (8 per 15 minutes). So 8 quick failures lock the
+ * identifier out, and attempts free up gradually rather than all at once.
+ * A successful sign-in clears the bucket.
  */
-const WINDOW_MS = 15 * 60_000;
-const MAX_FAILURES = 8;
+export const SIGN_IN_LIMIT: BucketSpec = { capacity: 8, refillPerSecond: 8 / (15 * 60) };
 
-const globalForLimiter = globalThis as unknown as {
-  travexFailures?: Map<string, number[]>;
-};
-const failures = (globalForLimiter.travexFailures ??= new Map<string, number[]>());
+const bucketKey = (identifier: string): string => `signin:${identifier}`;
 
-function recent(key: string, now: number): number[] {
-  const list = (failures.get(key) ?? []).filter((at) => now - at < WINDOW_MS);
-  if (list.length > 0) failures.set(key, list);
-  else failures.delete(key);
-  return list;
+export function isRateLimited(identifier: string): Promise<boolean> {
+  return isBucketEmpty(bucketKey(identifier), SIGN_IN_LIMIT);
 }
 
-export function isRateLimited(key: string): boolean {
-  return recent(key, Date.now()).length >= MAX_FAILURES;
+export async function recordFailure(identifier: string): Promise<void> {
+  await takeToken(bucketKey(identifier), SIGN_IN_LIMIT);
 }
 
-export function recordFailure(key: string): void {
-  const now = Date.now();
-  failures.set(key, [...recent(key, now), now]);
-}
-
-export function clearFailures(key: string): void {
-  failures.delete(key);
+export function clearFailures(identifier: string): Promise<void> {
+  return clearBucket(bucketKey(identifier));
 }
