@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { HerdPanel } from "@/components/map/herd-panel";
 import { KpiStrip } from "@/components/map/kpi-strip";
 import { MapLegend, type LayerToggles } from "@/components/map/map-legend";
-import { INTERACTIVE_ANIMAL_LAYER, FENCE_LAYER, installLayers, installQgisOverlay, setSourceData } from "@/components/map/map-layers";
+import { INTERACTIVE_ANIMAL_LAYER, FENCE_LAYER, installLayers, installQgisOverlay, setSourceData, topFeatureAt } from "@/components/map/map-layers";
 import { useLiveSnapshot, useNow } from "@/components/map/use-live-snapshot";
 import { buildRing, type Vertex } from "@/lib/map/draw";
 import { animalsToGeoJSON, boundsOf, fencesToGeoJSON, trackToGeoJSON } from "@/lib/map/geojson";
@@ -130,12 +130,12 @@ export function LiveMap({ initial, canEdit, canLoadSample }: LiveMapProps) {
         }
         if (state.mode === "naming") return;
 
-        const animalHit = map!.queryRenderedFeatures(event.point, { layers: [INTERACTIVE_ANIMAL_LAYER] })[0];
+        const animalHit = topFeatureAt(map!, event.point, INTERACTIVE_ANIMAL_LAYER);
         if (animalHit) {
           setSelectedId(String(animalHit.properties?.id ?? ""));
           return;
         }
-        const fenceHit = map!.queryRenderedFeatures(event.point, { layers: [FENCE_LAYER] })[0];
+        const fenceHit = topFeatureAt(map!, event.point, FENCE_LAYER);
         if (fenceHit) {
           const body = document.createElement("div");
           const title = document.createElement("strong");
@@ -164,7 +164,7 @@ export function LiveMap({ initial, canEdit, canLoadSample }: LiveMapProps) {
           setCursor([event.lngLat.lng, event.lngLat.lat]);
           return;
         }
-        const hit = map!.queryRenderedFeatures(event.point, { layers: [INTERACTIVE_ANIMAL_LAYER] })[0];
+        const hit = topFeatureAt(map!, event.point, INTERACTIVE_ANIMAL_LAYER);
         map!.getCanvas().style.cursor = hit ? "pointer" : "";
         if (hit) {
           const label = document.createElement("span");

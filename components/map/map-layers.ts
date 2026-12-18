@@ -138,3 +138,17 @@ export function setSourceData(map: MapLibreMap, id: SourceId, data: FeatureColle
 
 export const INTERACTIVE_ANIMAL_LAYER = "animals-dot";
 export const FENCE_LAYER = "fences-fill";
+
+/**
+ * The top feature of one app layer under a screen point, or undefined.
+ * Pointer events can arrive before our layers exist (the first style is still loading) or while a
+ * basemap switch has wiped them; MapLibre logs an error for a layer that is not in the style, so ask first.
+ */
+export function topFeatureAt(
+  map: MapLibreMap,
+  point: Parameters<MapLibreMap["queryRenderedFeatures"]>[0],
+  layerId: string,
+): ReturnType<MapLibreMap["queryRenderedFeatures"]>[number] | undefined {
+  if (!map.getLayer(layerId)) return undefined;
+  return map.queryRenderedFeatures(point, { layers: [layerId] })[0];
+}
