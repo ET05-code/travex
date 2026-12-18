@@ -5,6 +5,7 @@ import { normalizeEmail, toE164 } from "@/lib/auth/identity";
 import { getDummyHash, verifyPassword } from "@/lib/auth/password";
 import { clearFailures, isRateLimited, recordFailure } from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
+import { recordAuditSafe } from "@/lib/audit/log";
 import { db } from "@/lib/db";
 import {
   parseLoginInput,
@@ -60,10 +61,13 @@ export async function loginAction(input: unknown): Promise<LoginResult> {
   );
   if (!user || !passwordOk) {
     await recordFailure(identifier);
+    // Only for real accounts: an unknown address has no farm to record it under.
+    if (user) await recordAuditSafe(db, { farmId: user.farmId, actor: { id: user.id, label: user.email ?? identifier }, action: "auth.login_failed", targetType: "user", targetId: user.id, summary: "Failed sign-in (wrong password)" });
     return { ok: false, errors: {}, formError: GENERIC_FAILURE };
   }
 
   await clearFailures(identifier);
   await createSession(user.id, user.farmId);
+  await recordAuditSafe(db, { farmId: user.farmId, actor: { id: user.id, label: user.email ?? identifier }, action: "auth.login", targetType: "user", targetId: user.id, summary: "Signed in" });
   return { ok: true, redirectTo: "/dashboard" };
 }

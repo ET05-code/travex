@@ -226,6 +226,12 @@ export function LoginForm() {
         </div>
       </Field>
 
+      <p className="-mt-2 text-right text-sm">
+        <Link href="/forgot-password" prefetch={false} className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+          Forgot your password?
+        </Link>
+      </p>
+
       <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
         {isSubmitting ? (
           <>

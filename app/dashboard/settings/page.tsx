@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
+import Link from "next/link";
 import { getTenantSession } from "@/lib/session";
+import { EmailStatus } from "@/components/settings/email-status";
+import { getMailer } from "@/lib/mail/shared";
 import { TeamPanel } from "@/components/settings/team-panel";
 import { listMembers, listPendingInvitations } from "@/lib/team/members";
 import { assignableRoles, canManageMember, canManageTeam } from "@/lib/team/policy";
@@ -12,6 +15,7 @@ export default async function SettingsPage() {
   const session = await getTenantSession();
 
   const role = session.user.role;
+  const me = await db.user.findUnique({ where: { id: session.user.id }, select: { email: true, emailVerifiedAt: true } });
   const [members, invitations] = await Promise.all([
     listMembers(db, session.tenant.id),
     canManageTeam(role) ? listPendingInvitations(db, session.tenant.id) : Promise.resolve([]),
@@ -22,6 +26,9 @@ export default async function SettingsPage() {
       <header>
         <h1 className="text-xl font-semibold tracking-tight text-white">Tenant Settings</h1>
         <p className="text-sm text-slate-400">Your organisation and the people who can sign in to it.</p>
+        {canManageTeam(role) ? (
+          <Link href="/dashboard/audit" className="mt-2 inline-block text-sm text-emerald-300 underline-offset-4 hover:underline">View the activity log</Link>
+        ) : null}
       </header>
 
       <section aria-labelledby="org-heading" className="rounded-xl border border-white/10 bg-slate-900/60 p-5">
@@ -41,6 +48,8 @@ export default async function SettingsPage() {
           </div>
         </dl>
       </section>
+
+      {me?.email ? <EmailStatus email={me.email} verified={me.emailVerifiedAt !== null} canSend={getMailer() !== null} /> : null}
 
       <TeamPanel
         canManage={canManageTeam(role)}

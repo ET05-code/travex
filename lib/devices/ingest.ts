@@ -1,4 +1,4 @@
-import { recordLocation } from "@/lib/spatial/locations";
+import { recordLocation, recordLocationBatch } from "@/lib/spatial/locations";
 import type { Db } from "@/lib/spatial/geo";
 import type { AuthenticatedDevice } from "@/lib/devices/registry";
 import type { ParsedPayload } from "@/lib/devices/payload";
@@ -33,6 +33,28 @@ export async function ingestFixes(
     alertsOpened: 0,
     alertsResolved: 0,
   };
+
+  // Many fixes at once (a tracker that buffered while offline): one statement for the lot. If that fails for any
+  // reason, fall back to storing them one by one so a single bad fix cannot take the rest down with it.
+  if (parsed.fixes.length > 1) {
+    try {
+      const batch = await recordLocationBatch(db, device.farmId, device.sensorId, parsed.fixes.map(({ fix }) => ({
+        recordedAt: fix.recordedAt, lng: fix.lng, lat: fix.lat,
+        accuracyMeters: fix.accuracyMeters, speedKmh: fix.speedKmh, batteryLevel: fix.batteryLevel,
+      })));
+      if (batch.unassigned) summary.unassigned = parsed.fixes.length;
+      else {
+        summary.stored = batch.inserted;
+        summary.duplicates = batch.duplicates;
+      }
+      summary.alertsOpened = batch.alertsOpened;
+      summary.alertsResolved = batch.alertsResolved;
+      summary.rejected.sort((a, b) => a.index - b.index);
+      return summary;
+    } catch (error) {
+      console.error("ingest: batch failed, retrying one by one", { sensorId: device.sensorId, error });
+    }
+  }
 
   for (const { index, fix } of parsed.fixes) {
     try {

@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState, useState, useTransition, type FormEvent } from "react";
-import { Check, Copy, Loader2, TriangleAlert, UserPlus, Users } from "lucide-react";
-import { changeRoleAction, inviteAction, removeMemberAction, revokeInviteAction } from "@/app/dashboard/settings/team-actions";
+import { Check, Copy, KeyRound, Loader2, TriangleAlert, UserPlus, Users } from "lucide-react";
+import { changeRoleAction, inviteAction, removeMemberAction, resetPasswordLinkAction, revokeInviteAction } from "@/app/dashboard/settings/team-actions";
 import { TEAM_INITIAL, type TeamActionState } from "@/app/dashboard/settings/team-state";
 import { ROLE_LABELS, type TenantRole } from "@/lib/tenant";
 
@@ -59,6 +59,35 @@ function InviteLink({ state, onDone }: { state: TeamActionState; onDone: () => v
         <button type="button" onClick={onDone} className="h-9 rounded-lg bg-emerald-500 px-4 text-sm font-medium text-slate-950 outline-none hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300">I have sent it</button>
       </div>
     </section>
+  );
+}
+
+function ResetLink({ member }: { member: MemberRow }) {
+  const [state, action, pending] = useActionState<TeamActionState, FormData>(resetPasswordLinkAction, TEAM_INITIAL);
+  const [copied, setCopied] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const link = `${typeof window === "undefined" ? "" : window.location.origin}/reset-password/${state.resetToken ?? ""}`;
+  if (state.ok && state.resetToken && !hidden) {
+    return (
+      <span className="flex w-full flex-col gap-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs">
+        <span className="text-amber-200">Give this to <strong>{state.resetFor}</strong> yourself. It works once, for 24 hours, and is shown <strong>only now</strong>. They will be signed out everywhere when they use it.</span>
+        <span className="flex items-center gap-2">
+          <code data-testid="reset-link" className="min-w-0 flex-1 select-all break-all rounded border border-white/10 bg-black/40 px-2 py-1.5 font-mono text-emerald-200">{link}</code>
+          <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { /* the text is selectable */ } }} className={`${smallButton} border border-white/10 text-slate-200 hover:bg-white/10 focus-visible:ring-emerald-400`}>{copied ? "Copied" : "Copy"}</button>
+          <button type="button" onClick={() => setHidden(true)} className={`${smallButton} bg-emerald-500 px-2.5 font-medium text-slate-950 hover:bg-emerald-400 focus-visible:ring-emerald-300`}>Done</button>
+        </span>
+      </span>
+    );
+  }
+  return (
+    <form action={action} className="inline-flex items-center gap-2">
+      <input type="hidden" name="memberId" value={member.id} />
+      <button type="submit" disabled={pending} aria-label={`Create a password reset link for ${member.fullName}`} className={`${smallButton} inline-flex items-center gap-1 text-slate-300 hover:bg-white/10 focus-visible:ring-emerald-400 disabled:opacity-60`}>
+        {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="size-3.5" aria-hidden="true" />}
+        Reset password
+      </button>
+      {!state.ok && state.message ? <span role="alert" className="text-red-300">{state.message}</span> : null}
+    </form>
   );
 }
 
@@ -172,6 +201,7 @@ export function TeamPanel({
             {member.manageable ? (
               <span className="flex flex-wrap items-center gap-2">
                 <RoleSelect member={member} roles={assignable} />
+                <ResetLink member={member} />
                 <RemoveButton member={member} />
               </span>
             ) : (
